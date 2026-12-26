@@ -1,0 +1,337 @@
+package uz.antela.app;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.ContentValues;
+import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.Insets;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Environment;
+import android.provider.MediaStore;
+import android.util.Base64;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.webkit.GeolocationPermissions;
+import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.List;
+
+/** ANTELA: ilova sahifasi telefon ichidagi fayllardan ochiladi. */
+public class MainActivity extends Activity {
+    private static final String HOST = "appassets.androidplatform.net";
+    private static final String START = "https://" + HOST + "/index.html";
+    private static final int PICK = 1, ASK_WEB = 2, ASK_SHOT = 3, ASK_GEO = 4, MIN_WEBVIEW = 123;
+
+    private FrameLayout root;
+    private WebView web;
+    private ValueCallback<Uri[]> picked;
+    private Uri shot;
+    private boolean shotVideo;
+    private PermissionRequest webAsk;
+    private GeolocationPermissions.Callback geoAsk;
+    private String geoOrigin;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        root = new FrameLayout(this);
+        setContentView(root);
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            if (Build.VERSION.SDK_INT < 35) {
+                getWindow().setStatusBarColor(Color.TRANSPARENT);
+                getWindow().setNavigationBarColor(Color.TRANSPARENT);
+            }
+            root.setOnApplyWindowInsetsListener((v, in) -> {
+                Insets i = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                v.setPadding(i.left, i.top, i.right, i.bottom);
+                return WindowInsets.CONSUMED;
+            });
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, this::goBack);
+        }
+        if (tooOld()) return;
+        openWeb();
+    }
+
+    /** Eski WebView’da sahifa buzilib chiqadi, shuning uchun oldindan aytamiz. */
+    private boolean tooOld() {
+        PackageInfo p = WebView.getCurrentWebViewPackage();
+        int v = 999;
+        try { if (p != null) v = Integer.parseInt(p.versionName.split("\\.")[0]); } catch (RuntimeException e) { v = 999; }
+        if (p != null && v >= MIN_WEBVIEW) return false;
+        new AlertDialog.Builder(this)
+                .setTitle("Bitta yangilanish kerak")
+                .setMessage("ANTELA ishlashi uchun Play Market’dan “Android System WebView” va “Chrome”ni yangilang, keyin ilovani qayta oching.")
+                .setCancelable(false)
+                .setPositiveButton("Yangilash", (d, w) -> {
+                    outside(Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.webview"));
+                    finish();
+                })
+                .setNegativeButton("Yopish", (d, w) -> finish())
+                .show();
+        return true;
+    }
+
+    private void openWeb() {
+        web = new WebView(this);
+        web.setBackgroundColor(Color.TRANSPARENT);
+        web.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setTextZoom(100);
+        s.setGeolocationEnabled(true);
+        web.addJavascriptInterface(new Bridge(), "AntelaApp");
+        web.setWebViewClient(new Pages());
+        web.setWebChromeClient(new Chrome());
+        root.addView(web, new FrameLayout.LayoutParams(-1, -1));
+        web.loadUrl(START);
+    }
+
+    private void outside(Uri u) {
+        String s = u.getScheme();
+        if (!("https".equals(s) || "http".equals(s) || "mailto".equals(s) || "tel".equals(s) || "geo".equals(s))) return;
+        try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (ActivityNotFoundException e) { /* ochadigan ilova yo‘q */ }
+    }
+
+    private void goBack() {
+        if (web == null) { finish(); return; }
+        web.evaluateJavascript("window.anBack?String(anBack()):'0'", r -> { if (r == null || !r.contains("1")) moveTaskToBack(true); });
+    }
+
+    @Override
+    public void onBackPressed() { goBack(); }
+
+    @Override
+    protected void onPause() {
+        if (web != null) { web.evaluateJavascript("window.anSave&&anSave()", null); web.onPause(); }
+        super.onPause();
+    }
+
+    @Override
+    protected void onResume() { super.onResume(); if (web != null) web.onResume(); }
+
+    @Override
+    protected void onDestroy() {
+        if (web != null) { root.removeView(web); web.destroy(); web = null; }
+        super.onDestroy();
+    }
+
+    private boolean has(String p) { return checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED; }
+
+    private void answer(Uri[] u) { if (picked != null) picked.onReceiveValue(u); picked = null; shot = null; }
+
+    private void takeShot() {
+        try {
+            Intent i;
+            if (shotVideo) i = new Intent(MediaStore.ACTION_VIDEO_CAPTURE);
+            else {
+                ContentValues c = new ContentValues();
+                c.put(MediaStore.MediaColumns.DISPLAY_NAME, "ANTELA-" + System.currentTimeMillis() + ".jpg");
+                c.put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg");
+                shot = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, c);
+                i = new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, shot)
+                        .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            }
+            startActivityForResult(i, PICK);
+        } catch (RuntimeException e) { dropShot(); answer(null); }
+    }
+
+    private void dropShot() {
+        if (shot != null) try { getContentResolver().delete(shot, null, null); } catch (RuntimeException e) { /* bo‘sh qolsa ham zarari yo‘q */ }
+    }
+
+    @Override
+    protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        if (code != PICK) return;
+        if (result != RESULT_OK) { dropShot(); answer(null); return; }
+        List<Uri> l = new ArrayList<>();
+        if (shot != null) l.add(shot);
+        else if (data != null) {
+            if (data.getClipData() != null) for (int i = 0; i < data.getClipData().getItemCount(); i++) l.add(data.getClipData().getItemAt(i).getUri());
+            else if (data.getData() != null) l.add(data.getData());
+        }
+        answer(l.isEmpty() ? null : l.toArray(new Uri[0]));
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] names, int[] res) {
+        super.onRequestPermissionsResult(code, names, res);
+        if (code == ASK_WEB && webAsk != null) { grantWeb(webAsk); webAsk = null; }
+        else if (code == ASK_SHOT) { if (has(Manifest.permission.CAMERA)) takeShot(); else answer(null); }
+        else if (code == ASK_GEO && geoAsk != null) {
+            geoAsk.invoke(geoOrigin, has(Manifest.permission.ACCESS_COARSE_LOCATION), false);
+            geoAsk = null;
+        }
+    }
+
+    private static String need(String r) {
+        if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r)) return Manifest.permission.CAMERA;
+        if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r)) return Manifest.permission.RECORD_AUDIO;
+        return null;
+    }
+
+    private void grantWeb(PermissionRequest q) {
+        List<String> ok = new ArrayList<>();
+        for (String r : q.getResources()) { String n = need(r); if (n != null && has(n)) ok.add(r); }
+        if (ok.isEmpty()) q.deny(); else q.grant(ok.toArray(new String[0]));
+    }
+
+    private final class Pages extends WebViewClient {
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest q) {
+            Uri u = q.getUrl();
+            if (!HOST.equals(u.getHost())) return null;
+            String p = u.getPath() == null || u.getPath().length() < 2 ? "index.html" : u.getPath().substring(1);
+            String t = p.endsWith(".html") ? "text/html" : p.endsWith(".css") ? "text/css" : p.endsWith(".woff") ? "font/woff" : p.endsWith(".js") ? "text/javascript" : "application/octet-stream";
+            try { return new WebResourceResponse(t, t.startsWith("text") ? "utf-8" : null, getAssets().open(p)); }
+            catch (IOException e) {
+                return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null, new ByteArrayInputStream(new byte[0]));
+            }
+        }
+
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest q) {
+            Uri u = q.getUrl();
+            if (HOST.equals(u.getHost())) return false;
+            if (q.isForMainFrame()) outside(u);
+            return true;
+        }
+
+        @Override
+        public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+            root.removeView(v);
+            v.destroy();
+            web = null;
+            openWeb();
+            return true;
+        }
+    }
+
+    private final class Chrome extends WebChromeClient {
+        @Override
+        public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams f) {
+            answer(null);
+            picked = cb;
+            StringBuilder b = new StringBuilder();
+            for (String x : f.getAcceptTypes()) b.append(x).append(',');
+            String a = b.toString();
+            boolean img = a.contains("image/"), vid = a.contains("video/");
+            if (f.isCaptureEnabled() && (img || vid)) {
+                shotVideo = vid && !img;
+                if (Build.VERSION.SDK_INT >= 29 || shotVideo) {
+                    if (has(Manifest.permission.CAMERA)) takeShot(); else requestPermissions(new String[]{Manifest.permission.CAMERA}, ASK_SHOT);
+                    return true;
+                }
+            }
+            boolean many = f.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE;
+            Intent i;
+            if (Build.VERSION.SDK_INT >= 33 && (img || vid)) {
+                i = new Intent(MediaStore.ACTION_PICK_IMAGES);
+                if (img != vid) i.setType(img ? "image/*" : "video/*");
+                if (many) i.putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, 10);
+            } else {
+                i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE);
+                if (img && vid) i.setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "video/*"});
+                else i.setType(img ? "image/*" : vid ? "video/*" : a.contains("audio/") ? "audio/*" : "*/*");
+                i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, many);
+            }
+            try { startActivityForResult(i, PICK); } catch (ActivityNotFoundException e) { answer(null); }
+            return true;
+        }
+
+        @Override
+        public void onPermissionRequest(PermissionRequest q) {
+            runOnUiThread(() -> {
+                if (!HOST.equals(q.getOrigin().getHost())) { q.deny(); return; }
+                List<String> l = new ArrayList<>();
+                for (String r : q.getResources()) { String n = need(r); if (n != null && !has(n)) l.add(n); }
+                if (l.isEmpty()) { grantWeb(q); return; }
+                if (webAsk != null) webAsk.deny();
+                webAsk = q;
+                requestPermissions(l.toArray(new String[0]), ASK_WEB);
+            });
+        }
+
+        @Override
+        public void onPermissionRequestCanceled(PermissionRequest q) { if (webAsk == q) webAsk = null; }
+
+        @Override
+        public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback cb) {
+            if (has(Manifest.permission.ACCESS_COARSE_LOCATION)) { cb.invoke(origin, true, false); return; }
+            geoAsk = cb;
+            geoOrigin = origin;
+            requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION}, ASK_GEO);
+        }
+    }
+
+    /** Sahifa chaqiradigan ikki amal: faylni saqlash va panel rangini moslash. */
+    private final class Bridge {
+        @JavascriptInterface
+        public boolean save(String name, String mime, String b64) {
+            String n = name.replaceAll("[^A-Za-z0-9._-]", "_");
+            byte[] d = Base64.decode(b64, Base64.DEFAULT);
+            boolean img = mime.startsWith("image/");
+            try {
+                if (Build.VERSION.SDK_INT < 29) {
+                    try (OutputStream o = new FileOutputStream(new File(getExternalFilesDir(null), n))) { o.write(d); }
+                    return true;
+                }
+                ContentValues c = new ContentValues();
+                c.put(MediaStore.MediaColumns.DISPLAY_NAME, n);
+                c.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+                c.put(MediaStore.MediaColumns.RELATIVE_PATH, (img ? Environment.DIRECTORY_PICTURES : Environment.DIRECTORY_DOWNLOADS) + "/ANTELA");
+                Uri u = getContentResolver().insert(img ? MediaStore.Images.Media.EXTERNAL_CONTENT_URI : MediaStore.Downloads.EXTERNAL_CONTENT_URI, c);
+                if (u == null) return false;
+                try (OutputStream o = getContentResolver().openOutputStream(u)) { o.write(d); }
+                return true;
+            } catch (IOException | RuntimeException e) { return false; }
+        }
+
+        @JavascriptInterface
+        public void theme(boolean dark, int rgb) {
+            runOnUiThread(() -> {
+                root.setBackgroundColor(0xFF000000 | rgb);
+                if (Build.VERSION.SDK_INT >= 30) {
+                    WindowInsetsController c = getWindow().getInsetsController();
+                    int m = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                    if (c != null) c.setSystemBarsAppearance(dark ? 0 : m, m);
+                } else {
+                    getWindow().setStatusBarColor(0xFF000000 | rgb);
+                    getWindow().setNavigationBarColor(0xFF000000 | rgb);
+                    getWindow().getDecorView().setSystemUiVisibility(dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+                }
+            });
+        }
+    }
+}
