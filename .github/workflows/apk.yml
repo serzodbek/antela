@@ -35,3 +35,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: rasmlar, path: '*.png' }
+      - if: always()
+        run: |
+          mkdir s && cp *.png logcat.txt s/ 2>/dev/null || true
+          cd s && git init -q -b rasmlar && git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Sinov ${{ github.run_number }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" rasmlar
