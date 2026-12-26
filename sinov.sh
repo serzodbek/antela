@@ -18,14 +18,14 @@ def tap(t,exact=True,last=False,wait=2):
     if not L:print('TOPILMADI',t,[n.getAttribute('text') for n in nodes()][:40]);return 0
     a,b,c,d=map(int,re.findall(r'\d+',L[-1 if last else 0].getAttribute('bounds')));sh('input','tap',str((a+c)//2),str((b+d)//2));time.sleep(wait);print('bosildi',t);return 1
 sh('am','start','-W','-n','uz.antela.app/.MainActivity');time.sleep(20);shot('1-ochilish')
-tap('O‘z');shot('2-ozbekcha');tap('O‘tkazib yuborish') or tap('Skip');shot('3-kirish')
+tap('Рус') and tap('Eng');shot('2-ozbekcha');tap('Skip');shot('3-kirish')
 for n in nodes():
     if n.getAttribute('class')=='android.widget.EditText':
         a,b,c,d=map(int,re.findall(r'\d+',n.getAttribute('bounds')));sh('input','tap',str((a+c)//2),str((b+d)//2));time.sleep(1);break
 sh('input','text','Sinov');time.sleep(1);shot('4-klaviatura');sh('input','keyevent','ENTER');time.sleep(4);shot('5-chatlar')
-tap('Clips',wait=5);shot('6-clips');tap('Sozlamalar');shot('7-sozlamalar');tap('Profil');shot('8-profil')
+tap('Clips',wait=5);shot('6-clips');tap('Settings');shot('7-sozlamalar');tap('Profile');shot('8-profil')
 sh('input','keyevent','BACK');time.sleep(2);shot('9-orqaga')
-tap('Support',exact=False);shot('A-bot');tap('Biriktirish',wait=5);shot('B-galereya');sh('input','keyevent','BACK');time.sleep(2);shot('C-panel')
+tap('Support',exact=False);shot('A-bot');tap('Attach',wait=5);shot('B-galereya');sh('input','keyevent','BACK');time.sleep(2);shot('C-panel')
 PY
 adb logcat -d | grep -iE "chromium|AndroidRuntime|antela" > logcat.txt || true
 if grep -q "FATAL EXCEPTION" logcat.txt; then grep -A 20 "FATAL EXCEPTION" logcat.txt; exit 1; fi
