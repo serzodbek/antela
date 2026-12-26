@@ -1,15 +1,32 @@
-# Emulyatorda ilovani ochib ko‘radi: yiqilmasa, sinov o‘tadi.
+# Emulyatorda ilovani ochib, ro‘yxatdan o‘tib, bo‘limlarni aylanib chiqadi.
 set -e
 adb install -r ANTELA.apk
+adb shell cmd uimode night yes || true
 adb logcat -c
-S="$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1)"; W=${S%x*}; H=${S#*x}; echo "ekran $W $H"
-tap() { adb shell input tap $((W * $1 / 1000)) $((H * $2 / 1000)); sleep "${3:-2}"; }
-shot() { adb exec-out screencap -p > "$1.png"; }
-adb shell am start -W -n uz.antela.app/.MainActivity
-sleep 15; shot 1-ochilish
-adb shell input keyevent BACK; sleep 3; shot 2-orqaga
-adb shell am start -n uz.antela.app/.MainActivity; sleep 4; shot 3-qayta
-adb shell dumpsys package com.google.android.webview | grep -m1 versionName || true
+python3 - <<'PY'
+import subprocess as sp,time,re,xml.dom.minidom as M
+sh=lambda *a:sp.run(['adb','shell',*a],capture_output=True,text=True).stdout
+def shot(n):open(n+'.png','wb').write(sp.run(['adb','exec-out','screencap','-p'],capture_output=True).stdout)
+def nodes():
+    for _ in range(4):
+        sh('uiautomator','dump','/sdcard/u.xml');x=sh('cat','/sdcard/u.xml')
+        try:return M.parseString(x[x.index('<?xml'):]).getElementsByTagName('node')
+        except Exception:time.sleep(1)
+    return []
+def tap(t,exact=True,last=False,wait=2):
+    L=[n for n in nodes() if any((v==t if exact else t in v) for v in (n.getAttribute('text'),n.getAttribute('content-desc')))]
+    if not L:print('TOPILMADI',t,[n.getAttribute('text') for n in nodes()][:40]);return 0
+    a,b,c,d=map(int,re.findall(r'\d+',L[-1 if last else 0].getAttribute('bounds')));sh('input','tap',str((a+c)//2),str((b+d)//2));time.sleep(wait);print('bosildi',t);return 1
+sh('am','start','-W','-n','uz.antela.app/.MainActivity');time.sleep(20);shot('1-ochilish')
+tap('O‘z');shot('2-ozbekcha');tap('O‘tkazib yuborish') or tap('Skip');shot('3-kirish')
+for n in nodes():
+    if n.getAttribute('class')=='android.widget.EditText':
+        a,b,c,d=map(int,re.findall(r'\d+',n.getAttribute('bounds')));sh('input','tap',str((a+c)//2),str((b+d)//2));time.sleep(1);break
+sh('input','text','Sinov');time.sleep(1);shot('4-klaviatura');sh('input','keyevent','ENTER');time.sleep(4);shot('5-chatlar')
+tap('Clips',wait=5);shot('6-clips');tap('Sozlamalar');shot('7-sozlamalar');tap('Profil');shot('8-profil')
+sh('input','keyevent','BACK');time.sleep(2);shot('9-orqaga')
+tap('Support',exact=False);shot('A-bot');tap('Biriktirish',wait=5);shot('B-galereya');sh('input','keyevent','BACK');time.sleep(2);shot('C-panel')
+PY
 adb logcat -d | grep -iE "chromium|AndroidRuntime|antela" > logcat.txt || true
 if grep -q "FATAL EXCEPTION" logcat.txt; then grep -A 20 "FATAL EXCEPTION" logcat.txt; exit 1; fi
 adb shell pidof uz.antela.app
