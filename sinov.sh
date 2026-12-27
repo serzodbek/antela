@@ -34,7 +34,8 @@ def ed(last=True):
     if E:
         a,b,c,d=map(int,re.findall(r'\d+',E[-1 if last else 0].getAttribute('bounds')));sh('input','tap',str((a+c)//2),str((b+d)//2));time.sleep(2)
     else:print('MAYDON YOQ')
-tap('Chats');shot('A1-chatlar');tap('Invite a friend',wait=4);shot('A2-taklif');sh('input','keyevent','BACK');time.sleep(2)
+tap('Chats');shot('A1-chatlar');tap('Invite a friend',wait=4);shot('A2-taklif')
+if not any(n.getAttribute('text')=='Profile' for n in nodes()):sh('input','keyevent','BACK');time.sleep(2)
 tap('Menu') or tap('Menyu');shot('A3-menyu');tap('Saved messages',exact=False)
 tap('Attach',wait=6);shot('B-galereya')
 P=[n for n in nodes() if re.match('Photo taken|Video taken|Photo|Video',n.getAttribute('content-desc') or '')]
