@@ -39,7 +39,10 @@ tap('Profile');shot('E-profil');sh('input','swipe','500','1600','500','500','300
 tap('Settings');tap('Account',exact=False);tap('Switch account',exact=False);shot('E0-almashtirish');tap('Add account',exact=False);time.sleep(2);shot('E1-yangi')
 ed();sh('input','text','Vali');sh('input','keyevent','ENTER');time.sleep(6);shot('F-vali');tap('Kamol Ver',exact=False);shot('G-chat')
 ed();sh('input','text','Salom');time.sleep(1);tap('Send',wait=1);shot('H-tepadan');time.sleep(2)
-sh('cmd','statusbar','expand-notifications');time.sleep(3);shot('I-parda');tap('Vali',exact=False,wait=5);shot('J-ochildi')
+sh('cmd','statusbar','expand-notifications');time.sleep(3);shot('I-parda');print([(n.getAttribute('text'),n.getAttribute('content-desc'),n.getAttribute('clickable'),n.getAttribute('resource-id'),n.getAttribute('bounds')) for n in nodes() if 'Vali' in n.getAttribute('text')+n.getAttribute('content-desc') or 'expandableNotificationRow' in n.getAttribute('resource-id') or n.getAttribute('text')=='Salom'])
+tap('Salom',wait=6);shot('J-ochildi')
+print([n.getAttribute('text') for n in nodes()][:60])
+sh('cmd','statusbar','collapse');time.sleep(2);shot('J2-ilova')
 print(sh('dumpsys','notification','--noredact')[:0])
 PY
 adb logcat -d | grep -iE "chromium|AndroidRuntime|antela" > logcat.txt || true
