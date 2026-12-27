@@ -1,0 +1,37 @@
+name: ANTELA server sinovi
+on:
+  push:
+    branches: [server]
+permissions:
+  contents: read
+jobs:
+  sinov:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: supabase/setup-cli@v1
+        with: { version: latest }
+      - run: |
+          mkdir -p /tmp/s && cd /tmp/s && supabase init --force
+          python3 - <<'P'
+          import re
+          p='supabase/config.toml';s=open(p).read()
+          i=s.index('[auth.email]');h,t=s[:i],s[i:]
+          t=re.sub(r'enable_confirmations = \w+','enable_confirmations = true',t,count=1);t=re.sub(r'max_frequency = "\w+"','max_frequency = "1s"',t,count=1);t=re.sub(r'otp_length = \d+','otp_length = 6',t,count=1)
+          h=re.sub(r'email_sent = \d+','email_sent = 100',h)
+          t+='\n[auth.email.template.magic_link]\nsubject = "ANTELA kodi"\ncontent_path = "./supabase/kod.html"\n[auth.email.template.confirmation]\nsubject = "ANTELA kodi"\ncontent_path = "./supabase/kod.html"\n'
+          open(p,'w').write(h+t);open('supabase/kod.html','w').write('<p>Kod: <b>{{ .Token }}</b></p>')
+          P
+          supabase start -x studio,logflare,vector,edge-runtime,imgproxy,postgres-meta
+          supabase status -o env > env.txt
+      - run: |
+          cd /tmp/s && DB=$(grep ^DB_URL env.txt | cut -d'"' -f2)
+          psql "$DB" -v ON_ERROR_STOP=1 -q -f $GITHUB_WORKSPACE/server/antela.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -q -f $GITHUB_WORKSPACE/server/antela.sql 2>/dev/null
+          mkdir t && cd t && npm init -y >/dev/null && npm i @supabase/supabase-js@2 >/dev/null
+          cp $GITHUB_WORKSPACE/server/sinov.mjs . && set -a && . ../env.txt && set +a && node sinov.mjs
+      - name: haqiqiy server javob beradimi
+        run: curl -s "https://pzanvwdxufezupzhsuaz.supabase.co/auth/v1/settings" -H "apikey: sb_publishable_FnZDJiFbuelWJ5lktxfjWQ_WRFrePGU" | head -c 900
