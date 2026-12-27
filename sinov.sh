@@ -22,24 +22,24 @@ tap('Рус') and tap('Eng');shot('2-ozbekcha');tap('Skip');shot('3-kirish')
 for n in nodes():
     if n.getAttribute('class')=='android.widget.EditText':
         a,b,c,d=map(int,re.findall(r'\d+',n.getAttribute('bounds')));sh('input','tap',str((a+c)//2),str((b+d)//2));time.sleep(1);break
-sh('input','text','Sinov');time.sleep(1);shot('4-klaviatura');sh('input','keyevent','ENTER');time.sleep(4);shot('5-ruxsat');tap('Allow');shot('5b-chatlar')
+sh('input','text','Kamol');time.sleep(1);shot('4-klaviatura');sh('input','keyevent','ENTER');time.sleep(4);shot('5-ruxsat');tap('Allow');shot('5b-chatlar')
 sh('svc','wifi','disable');sh('svc','data','disable');time.sleep(4);shot('D-ulanmoqda');sh('svc','wifi','enable');sh('svc','data','enable');time.sleep(5)
 tap('Clips',wait=5);shot('6-clips');tap('Settings');shot('7-sozlamalar');tap('Profile');shot('8-profil')
 sh('input','keyevent','BACK');time.sleep(2);shot('9-orqaga')
-tap('Support',exact=False);shot('A-bot');tap('Attach',wait=5);shot('B-galereya');sh('input','keyevent','BACK');time.sleep(2);shot('C-panel')
-sh('input','keyevent','BACK');time.sleep(1);sh('input','keyevent','BACK');time.sleep(2);tap('Profile')
-tap('Switch account',exact=False);shot('E0-almashtirish')
-if not tap('Add account',exact=False):shot('E-topilmadi')
-time.sleep(2);shot('E-akkaunt')
-for n in nodes():
-    if n.getAttribute('class')=='android.widget.EditText':
-        a,b,c,d=map(int,re.findall(r'\d+',n.getAttribute('bounds')));sh('input','tap',str((a+c)//2),str((b+d)//2));time.sleep(1);break
-sh('input','text','Vali');sh('input','keyevent','ENTER');time.sleep(5);shot('F-vali');tap('Sinov',exact=False);shot('G-chat')
-for n in nodes():
-    if n.getAttribute('class')=='android.widget.EditText':
-        a,b,c,d=map(int,re.findall(r'\d+',n.getAttribute('bounds')));sh('input','tap',str((a+c)//2),str((b+d)//2));time.sleep(1);break
-sh('input','text','Salom');tap('Send',wait=1);shot('H-tepadan');time.sleep(2)
+def ed(last=True):
+    E=[n for n in nodes() if n.getAttribute('class')=='android.widget.EditText']
+    if E:
+        a,b,c,d=map(int,re.findall(r'\d+',E[-1 if last else 0].getAttribute('bounds')));sh('input','tap',str((a+c)//2),str((b+d)//2));time.sleep(2)
+    else:print('MAYDON YOQ')
+tap('Saved messages',exact=False);tap('Attach',wait=5);shot('B-galereya');sh('input','keyevent','BACK');time.sleep(2);shot('C-panel')
+ed();sh('input','text','Birinchi');time.sleep(1);tap('Send');shot('C2-yozildi');sh('input','keyevent','BACK');time.sleep(2)
+if not any(n.getAttribute('text')=='Profile' for n in nodes()):sh('input','keyevent','BACK');time.sleep(2)
+tap('Profile');shot('E-profil');sh('input','swipe','500','1600','500','500','300');time.sleep(2)
+tap('Settings');tap('Account',exact=False);tap('Switch account',exact=False);shot('E0-almashtirish');tap('Add account',exact=False);time.sleep(2);shot('E1-yangi')
+ed();sh('input','text','Vali');sh('input','keyevent','ENTER');time.sleep(6);shot('F-vali');tap('Allow',wait=1);tap('Chats');tap('Kamol',exact=False);shot('G-chat')
+ed();sh('input','text','Salom');time.sleep(1);tap('Send',wait=1);shot('H-tepadan');time.sleep(2)
 sh('cmd','statusbar','expand-notifications');time.sleep(3);shot('I-parda');tap('Vali',exact=False,wait=5);shot('J-ochildi')
+print(sh('dumpsys','notification','--noredact')[:0])
 PY
 adb logcat -d | grep -iE "chromium|AndroidRuntime|antela" > logcat.txt || true
 if grep -q "FATAL EXCEPTION" logcat.txt; then grep -A 20 "FATAL EXCEPTION" logcat.txt; exit 1; fi
