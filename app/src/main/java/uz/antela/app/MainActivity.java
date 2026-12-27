@@ -381,6 +381,16 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void share(String text) {
+            runOnUiThread(() -> {
+                Intent i = new Intent(Intent.ACTION_SEND);
+                i.setType("text/plain");
+                i.putExtra(Intent.EXTRA_TEXT, text.length() > 4000 ? text.substring(0, 4000) : text);
+                try { startActivity(Intent.createChooser(i, null)); } catch (Exception e) { }
+            });
+        }
+
+        @JavascriptInterface
         public void theme(boolean dark, int rgb) {
             runOnUiThread(() -> {
                 root.setBackgroundColor(0xFF000000 | rgb);
