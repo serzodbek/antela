@@ -15,7 +15,8 @@ jobs:
       - uses: supabase/setup-cli@v1
         with: { version: latest }
       - run: |
-          mkdir -p /tmp/s && cd /tmp/s && supabase init --force
+          mkdir -p /tmp/s && cd /tmp/s && supabase --version && supabase init --force --workdir /tmp/s; find /tmp/s | head -20; find / -name config.toml -path '*supabase*' 2>/dev/null | head
+          [ -f supabase/config.toml ] || { f=$(find / -name config.toml -path '*supabase/config.toml' 2>/dev/null | head -1); mkdir -p supabase; cp "$f" supabase/; }
           python3 - <<'P'
           import re
           p='supabase/config.toml';s=open(p).read()
@@ -25,8 +26,8 @@ jobs:
           t+='\n[auth.email.template.magic_link]\nsubject = "ANTELA kodi"\ncontent_path = "./supabase/kod.html"\n[auth.email.template.confirmation]\nsubject = "ANTELA kodi"\ncontent_path = "./supabase/kod.html"\n'
           open(p,'w').write(h+t);open('supabase/kod.html','w').write('<p>Kod: <b>{{ .Token }}</b></p>')
           P
-          supabase start -x studio,logflare,vector,edge-runtime,imgproxy,postgres-meta
-          supabase status -o env > env.txt
+          supabase start --workdir /tmp/s -x studio,logflare,vector,edge-runtime,imgproxy,postgres-meta
+          supabase status --workdir /tmp/s -o env > env.txt
       - run: |
           cd /tmp/s && DB=$(grep ^DB_URL env.txt | cut -d'"' -f2)
           psql "$DB" -v ON_ERROR_STOP=1 -q -f $GITHUB_WORKSPACE/server/antela.sql
