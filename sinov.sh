@@ -35,9 +35,19 @@ tap('Saved messages',exact=False);tap('Attach',wait=5);shot('B-galereya');sh('in
 sh('input','keyevent','BACK');time.sleep(2)
 ed();sh('input','text','Birinchi');time.sleep(1);tap('Send');shot('C2-yozildi');sh('input','keyevent','BACK');time.sleep(2)
 if not any(n.getAttribute('text')=='Profile' for n in nodes()):sh('input','keyevent','BACK');time.sleep(2)
+tap('New chat',wait=3);tap('New channel',wait=3);ed(False);sh('input','text','Kitobxon');time.sleep(1);shot('K1-kanal')
+for _ in range(3):
+    N=[n for n in nodes() if n.getAttribute('content-desc') in ('Next','Continue','Done','Create') or n.getAttribute('text') in ('Next','Continue','Done','Create')]
+    if not N:break
+    a,b,c,d=map(int,re.findall(r'\d+',N[-1].getAttribute('bounds')));sh('input','tap',str((a+c)//2),str((b+d)//2));time.sleep(2)
+shot('K2-ochildi')
+for _ in range(4):
+    if any(n.getAttribute('text')=='Profile' for n in nodes()):break
+    sh('input','keyevent','BACK');time.sleep(2)
 tap('Profile');shot('E-profil');sh('input','swipe','500','1600','500','500','300');time.sleep(2)
 tap('Settings');tap('Account',exact=False);tap('Switch account',exact=False);shot('E0-almashtirish');tap('Add account',exact=False);time.sleep(2);shot('E1-yangi')
-ed();sh('input','text','Vali');sh('input','keyevent','ENTER');time.sleep(6);shot('F-vali');tap('Start a chat',wait=3);shot('G0-kontakt');tap('Kamol',exact=False);shot('G-chat')
+ed();sh('input','text','Vali');sh('input','keyevent','ENTER');time.sleep(6);shot('F-vali');ed(False);shot('L1-qidiruv');sh('input','text','kitob');time.sleep(2);shot('L2-topildi');tap('Kitobxon',exact=False,wait=3);shot('L3-korish');tap('Subscribe',wait=3);shot('L4-obuna')
+sh('input','keyevent','BACK');time.sleep(2);shot('L5-qaytdi');sh('input','keyevent','BACK');time.sleep(2);shot('L6-royxat');tap('New chat',wait=3);shot('G0-kontakt');tap('Kamol',exact=False);shot('G-chat')
 ed();sh('input','text','Salom');time.sleep(1);tap('Send',wait=1);shot('H-tepadan');time.sleep(2)
 sh('cmd','statusbar','expand-notifications');time.sleep(3);shot('I-parda');print([(n.getAttribute('text'),n.getAttribute('content-desc'),n.getAttribute('clickable'),n.getAttribute('resource-id'),n.getAttribute('bounds')) for n in nodes() if 'Vali' in n.getAttribute('text')+n.getAttribute('content-desc') or 'expandableNotificationRow' in n.getAttribute('resource-id') or n.getAttribute('text')=='Salom'])
 tap('Salom',wait=6);shot('J-ochildi')
