@@ -34,4 +34,5 @@ jobs:
           mkdir t && cd t && npm init -y >/dev/null && npm i @supabase/supabase-js@2 >/dev/null
           cp $GITHUB_WORKSPACE/server/sinov.mjs . && set -a && . ../env.txt && set +a && node sinov.mjs
       - name: haqiqiy server javob beradimi
-        run: curl -s "https://pzanvwdxufezupzhsuaz.supabase.co/auth/v1/settings" -H "apikey: sb_publishable_FnZDJiFbuelWJ5lktxfjWQ_WRFrePGU" | head -c 900
+        run: |
+          curl -s "https://pzanvwdxufezupzhsuaz.supabase.co/auth/v1/settings" -H "apikey: sb_publishable_FnZDJiFbuelWJ5lktxfjWQ_WRFrePGU" | head -c 900
