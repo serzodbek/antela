@@ -45,9 +45,9 @@ for n in P[-3:]:
 shot('B1-tanlandi')
 for k in ('Add (3)','Add (2)','Add (1)','Add','Done'):
     if any(k==n.getAttribute('text') for n in nodes()):tap(k,wait=6);break
-shot('B2-panel');tap('Send',wait=4);shot('B3-albom')
+shot('B2-panel');tap('Send',wait=4);shot('B3-albom');tap('Open video',exact=False,wait=4);shot('B4-video');sh('input','keyevent','BACK');time.sleep(2)
 tap('Attach',wait=5);sh('input','keyevent','BACK');time.sleep(2);shot('C-panel');tap('File');shot('C1-fayl');tap('Choose a file',exact=False,wait=5);shot('C3-hujjat');tap('Audio',wait=3);shot('C31-audio');tap('kuyi',exact=False,wait=5) or tap('sinov.mp3',exact=False,wait=5);shot('C4-fayllar');tap('Send',wait=4);shot('C5-musiqa')
-tap('Play',wait=3);shot('C6-ijro')
+tap('Play',exact=False,wait=3);shot('C6-ijro')
 if not any(n.getAttribute('class')=='android.widget.EditText' for n in nodes()):sh('input','keyevent','BACK');time.sleep(2)
 if any(n.getAttribute('text') in('File','Choose a file') for n in nodes()):sh('input','keyevent','BACK');time.sleep(2)
 ed();sh('input','text','Birinchi');time.sleep(1);tap('Send');shot('C2-yozildi');sh('input','keyevent','BACK');time.sleep(2)

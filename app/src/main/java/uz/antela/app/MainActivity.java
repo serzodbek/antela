@@ -67,6 +67,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (state0(state)) Picks.clean(this);
         root = new FrameLayout(this);
         setContentView(root);
         if (Build.VERSION.SDK_INT >= 30) {
@@ -178,6 +179,8 @@ public class MainActivity extends Activity {
 
     private boolean has(String p) { return checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED; }
 
+    private static boolean state0(Bundle b) { return b == null; }
+
     private void answer(Uri[] u) { if (picked != null) picked.onReceiveValue(u); picked = null; shot = null; }
 
     private void takeShot() {
@@ -211,7 +214,16 @@ public class MainActivity extends Activity {
             if (data.getClipData() != null) for (int i = 0; i < data.getClipData().getItemCount(); i++) l.add(data.getClipData().getItemAt(i).getUri());
             else if (data.getData() != null) l.add(data.getData());
         }
-        answer(l.isEmpty() ? null : l.toArray(new Uri[0]));
+        if (l.isEmpty()) { answer(null); return; }
+        final ValueCallback<Uri[]> cb = picked;
+        picked = null;
+        shot = null;
+        if (cb == null) return;
+        new Thread(() -> {
+            Uri[] a = new Uri[l.size()];
+            for (int i = 0; i < a.length; i++) a[i] = Picks.copy(getApplicationContext(), l.get(i));
+            runOnUiThread(() -> cb.onReceiveValue(a));
+        }).start();
     }
 
     @Override
