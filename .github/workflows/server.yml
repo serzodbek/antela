@@ -13,7 +13,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - uses: supabase/setup-cli@v1
-        with: { version: latest }
+        with: { version: 2.40.7 }
       - run: |
           mkdir -p /tmp/s && cd /tmp/s && supabase --version && supabase init --force --workdir /tmp/s; find /tmp/s | head -20; find / -name config.toml -path '*supabase*' 2>/dev/null | head
           [ -f supabase/config.toml ] || { f=$(find / -name config.toml -path '*supabase/config.toml' 2>/dev/null | head -1); mkdir -p supabase; cp "$f" supabase/; }
