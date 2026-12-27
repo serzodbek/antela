@@ -3,11 +3,17 @@ package uz.antela.app;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.ActivityNotFoundException;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.net.Uri;
@@ -32,6 +38,8 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 
+import org.json.JSONObject;
+
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -44,7 +52,7 @@ import java.util.List;
 public class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final String START = "https://" + HOST + "/index.html";
-    private static final int PICK = 1, ASK_WEB = 2, ASK_SHOT = 3, ASK_GEO = 4, MIN_WEBVIEW = 123;
+    private static final int PICK = 1, ASK_WEB = 2, ASK_SHOT = 3, ASK_GEO = 4, ASK_NOTE = 5, MIN_WEBVIEW = 123;
 
     private FrameLayout root;
     private WebView web;
@@ -54,6 +62,7 @@ public class MainActivity extends Activity {
     private PermissionRequest webAsk;
     private GeolocationPermissions.Callback geoAsk;
     private String geoOrigin;
+    private volatile String chatToOpen;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -75,8 +84,29 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, this::goBack);
         }
+        channels();
+        chatToOpen = getIntent() == null ? null : getIntent().getStringExtra("chat");
         if (tooOld()) return;
         openWeb();
+    }
+
+    /** Telefon sozlamalarida har birini alohida o‘chirish mumkin. */
+    private void channels() {
+        String[][] all = {{"shaxsiy", "Shaxsiy chatlar"}, {"guruh", "Guruhlar"}, {"kanal", "Kanallar"}};
+        NotificationManager m = getSystemService(NotificationManager.class);
+        for (String[] x : all) {
+            NotificationChannel c = new NotificationChannel(x[0], x[1], NotificationManager.IMPORTANCE_HIGH);
+            c.enableVibration(true);
+            m.createNotificationChannel(c);
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        setIntent(i);
+        String t = i.getStringExtra("chat");
+        if (t != null && web != null) web.evaluateJavascript("window.anOpen&&anOpen(" + JSONObject.quote(t) + ")", null);
     }
 
     /** Eski WebView’da sahifa buzilib chiqadi, shuning uchun oldindan aytamiz. */
@@ -316,6 +346,38 @@ public class MainActivity extends Activity {
                 try (OutputStream o = getContentResolver().openOutputStream(u)) { o.write(d); }
                 return true;
             } catch (IOException | RuntimeException e) { return false; }
+        }
+
+        @JavascriptInterface
+        public void askNotify() {
+            runOnUiThread(() -> {
+                if (Build.VERSION.SDK_INT >= 33 && !has(Manifest.permission.POST_NOTIFICATIONS))
+                    requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, ASK_NOTE);
+            });
+        }
+
+        @JavascriptInterface
+        public String pending() { String t = chatToOpen; chatToOpen = null; return t == null ? "" : t; }
+
+        @JavascriptInterface
+        public void clear(String tag) { getSystemService(NotificationManager.class).cancel(tag, 1); }
+
+        @JavascriptInterface
+        public void notify(String tag, String kind, String title, String text, String sub, String icon, String ts) {
+            Intent i = new Intent(MainActivity.this, MainActivity.class).setAction("chat:" + tag)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("chat", tag + "|" + ts);
+            Notification.Builder b = new Notification.Builder(MainActivity.this, kind)
+                    .setSmallIcon(R.drawable.ic_stat).setColor(0xFF1B70D6)
+                    .setContentTitle(title).setContentText(text).setStyle(new Notification.BigTextStyle().bigText(text))
+                    .setCategory(Notification.CATEGORY_MESSAGE).setAutoCancel(true).setShowWhen(true)
+                    .setContentIntent(PendingIntent.getActivity(MainActivity.this, tag.hashCode(), i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+            if (!sub.isEmpty()) b.setSubText(sub);
+            if (!icon.isEmpty()) {
+                byte[] d = Base64.decode(icon, Base64.DEFAULT);
+                Bitmap p = BitmapFactory.decodeByteArray(d, 0, d.length);
+                if (p != null) b.setLargeIcon(p);
+            }
+            getSystemService(NotificationManager.class).notify(tag, 1, b.build());
         }
 
         @JavascriptInterface
