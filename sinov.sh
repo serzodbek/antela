@@ -3,8 +3,8 @@ set -e
 adb install -r ANTELA.apk
 adb shell cmd uimode night yes || true
 adb shell mkdir -p /sdcard/Pictures /sdcard/Movies /sdcard/Music /sdcard/Download || true
-adb push sinov.jpg /sdcard/Pictures/ && adb push sinov.mp4 /sdcard/Movies/ && adb push sinov.mp3 /sdcard/Download/
-for f in Pictures/sinov.jpg Movies/sinov.mp4 Download/sinov.mp3; do adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/$f || true; done
+adb push sinov.jpg /sdcard/Pictures/ && adb push sinov.mp4 /sdcard/Movies/ && adb push sinov.webm /sdcard/Movies/ && adb push sinov.mp3 /sdcard/Music/
+for f in Pictures/sinov.jpg Movies/sinov.mp4 Movies/sinov.webm Music/sinov.mp3; do adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/$f || true; done
 adb logcat -c
 python3 - <<'PY'
 import subprocess as sp,time,re,xml.dom.minidom as M
@@ -38,15 +38,17 @@ tap('Chats');shot('A1-chatlar');tap('Invite a friend',wait=4);shot('A2-taklif')
 if not any(n.getAttribute('text')=='Profile' for n in nodes()):sh('input','keyevent','BACK');time.sleep(2)
 tap('Menu') or tap('Menyu');shot('A3-menyu');tap('Saved messages',exact=False)
 tap('Attach',wait=6);shot('B-galereya')
-P=[n for n in nodes() if re.match('Photo taken|Video taken|Photo|Video',n.getAttribute('content-desc') or '')]
+P=[n for n in nodes() if re.match('Photo taken|Video taken',n.getAttribute('content-desc') or '')]
 print('RASMLAR',[(n.getAttribute('content-desc'),n.getAttribute('bounds')) for n in P])
-for n in P[-2:]:
+for n in P[-3:]:
     a,b,c,d=map(int,re.findall(r'\d+',n.getAttribute('bounds')));sh('input','tap',str((a+c)//2),str((b+d)//2));time.sleep(1)
 shot('B1-tanlandi')
-for k in ('Add (2)','Add (1)','Add','Done'):
+for k in ('Add (3)','Add (2)','Add (1)','Add','Done'):
     if any(k==n.getAttribute('text') for n in nodes()):tap(k,wait=6);break
 shot('B2-panel');tap('Send',wait=4);shot('B3-albom')
-tap('Attach',wait=5);sh('input','keyevent','BACK');time.sleep(2);shot('C-panel');tap('File');shot('C1-fayl');tap('Choose a file',exact=False,wait=5);shot('C3-hujjat');tap('sinov.mp3',exact=False,wait=5);shot('C4-fayllar');tap('Send',wait=4);shot('C5-musiqa')
+tap('Attach',wait=5);sh('input','keyevent','BACK');time.sleep(2);shot('C-panel');tap('File');shot('C1-fayl');tap('Choose a file',exact=False,wait=5);shot('C3-hujjat');tap('Audio',wait=3);shot('C31-audio');tap('kuyi',exact=False,wait=5) or tap('sinov.mp3',exact=False,wait=5);shot('C4-fayllar');tap('Send',wait=4);shot('C5-musiqa')
+tap('Play',wait=3);shot('C6-ijro')
+if not any(n.getAttribute('class')=='android.widget.EditText' for n in nodes()):sh('input','keyevent','BACK');time.sleep(2)
 if any(n.getAttribute('text') in('File','Choose a file') for n in nodes()):sh('input','keyevent','BACK');time.sleep(2)
 ed();sh('input','text','Birinchi');time.sleep(1);tap('Send');shot('C2-yozildi');sh('input','keyevent','BACK');time.sleep(2)
 if not any(n.getAttribute('text')=='Profile' for n in nodes()):sh('input','keyevent','BACK');time.sleep(2)
