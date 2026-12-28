@@ -70,9 +70,16 @@ ed();sh('input','text','Vali');sh('input','keyevent','ENTER');time.sleep(6);shot
 sh('input','keyevent','BACK');time.sleep(2);shot('L5-qaytdi');sh('input','keyevent','BACK');time.sleep(2);shot('L6-royxat');tap('New chat',wait=3);shot('G0-kontakt');tap('Kamol',exact=False);shot('G-chat')
 ed();sh('input','text','Salom');time.sleep(1);tap('Send',wait=1);shot('H-tepadan');time.sleep(2)
 sh('cmd','statusbar','expand-notifications');time.sleep(3);shot('I-parda');print([(n.getAttribute('text'),n.getAttribute('content-desc'),n.getAttribute('clickable'),n.getAttribute('resource-id'),n.getAttribute('bounds')) for n in nodes() if 'Vali' in n.getAttribute('text')+n.getAttribute('content-desc') or 'expandableNotificationRow' in n.getAttribute('resource-id') or n.getAttribute('text')=='Salom'])
+print('TUGMALAR',[n.getAttribute('text') for n in nodes() if n.getAttribute('text') in ('Reply','Mark as read','Ответить','Javob berish','O‘qildi','Прочитано')])
 tap('Salom',wait=6);shot('J-ochildi')
 print([n.getAttribute('text') for n in nodes()][:60])
 sh('cmd','statusbar','collapse');time.sleep(2);shot('J2-ilova')
+D=sh('dumpsys','package','uz.antela.app');print('LAUNCHER',re.findall(r'uz.antela.app/.Belgi\d',D)[:4])
+for _ in range(4):
+    if any(n.getAttribute('text')=='Settings' for n in nodes()):break
+    sh('input','keyevent','BACK');time.sleep(2)
+tap('Settings',wait=3);sh('input','swipe','500','1700','500','700','300');time.sleep(1);tap('App icon',exact=False,wait=3) or (sh('input','swipe','500','1700','500','700','300'),time.sleep(1),tap('App icon',exact=False,wait=3));shot('M1-belgi');tap('Bright',exact=False,wait=6) or tap('Vivid',exact=False,wait=6);shot('M2-belgi');sh('input','keyevent','HOME');time.sleep(3);sh('input','swipe','500','1900','500','500','300');time.sleep(4);shot('M3-boshekran');print('YOQILGAN',re.findall(r'(?:enabled|disabled)Components:[^=]{0,300}',sh('dumpsys','package','uz.antela.app'))[:2])
+sh('am','start','-W','-n','uz.antela.app/.MainActivity');time.sleep(4);shot('M4-qayta')
 print(sh('dumpsys','notification','--noredact')[:0])
 PY
 adb logcat -d | grep -iE "chromium|AndroidRuntime|antela" > logcat.txt || true

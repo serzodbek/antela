@@ -65,12 +65,23 @@ public class MainActivity extends Activity {
     private GeolocationPermissions.Callback geoAsk;
     private String geoOrigin;
     private volatile String chatToOpen;
+    private static java.lang.ref.WeakReference<MainActivity> now = new java.lang.ref.WeakReference<>(null);
+    private Ear ear;
+    private volatile int earAt = -1;
+    private final java.util.Map<String, List<Notification.MessagingStyle.Message>> said = new java.util.HashMap<>();
+
+    static void wake() {
+        MainActivity a = now.get();
+        if (a != null) a.runOnUiThread(() -> a.js("window.anAct&&anAct()"));
+    }
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         if (state0(state)) Picks.clean(this);
         if (state0(state)) take(getIntent());
+        now = new java.lang.ref.WeakReference<>(this);
+        ear = new Ear(this, k -> { if (k != 1) earAt = -1; js("window.anEar&&anEar(" + k + ")"); });
         root = new FrameLayout(this);
         setContentView(root);
         if (Build.VERSION.SDK_INT >= 30) {
@@ -177,6 +188,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (ear != null) ear.watch(false);
         if (web != null) { root.removeView(web); web.destroy(); web = null; }
         super.onDestroy();
     }
@@ -417,7 +429,7 @@ public class MainActivity extends Activity {
         public String pending() { String t = chatToOpen; chatToOpen = null; return t == null ? "" : t; }
 
         @JavascriptInterface
-        public void clear(String tag) { getSystemService(NotificationManager.class).cancel(tag, 1); }
+        public void clear(String tag) { synchronized (said) { said.remove(tag); } getSystemService(NotificationManager.class).cancel(tag, 1); }
 
         @JavascriptInterface
         public void notify(String tag, String kind, String title, String text, String sub, String icon, String ts) {
@@ -425,17 +437,117 @@ public class MainActivity extends Activity {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("chat", tag + "|" + ts);
             Notification.Builder b = new Notification.Builder(MainActivity.this, kind)
                     .setSmallIcon(R.drawable.ic_stat).setColor(0xFF1B70D6)
-                    .setContentTitle(title).setContentText(text).setStyle(new Notification.BigTextStyle().bigText(text))
+                    .setContentTitle(title).setContentText(text)
                     .setCategory(Notification.CATEGORY_MESSAGE).setAutoCancel(true).setShowWhen(true)
                     .setContentIntent(PendingIntent.getActivity(MainActivity.this, tag.hashCode(), i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
             if (!sub.isEmpty()) b.setSubText(sub);
+            Bitmap p = null;
             if (!icon.isEmpty()) {
                 byte[] d = Base64.decode(icon, Base64.DEFAULT);
-                Bitmap p = BitmapFactory.decodeByteArray(d, 0, d.length);
+                p = BitmapFactory.decodeByteArray(d, 0, d.length);
                 if (p != null) b.setLargeIcon(p);
+            }
+            boolean many = !"shaxsiy".equals(kind);
+            int cut = "guruh".equals(kind) ? text.indexOf(": ") : -1;
+            String who = cut > 0 && cut < 60 ? text.substring(0, cut) : title, what = cut > 0 && cut < 60 ? text.substring(cut + 2) : text;
+            CharSequence from = who.isEmpty() ? "ANTELA" : who;
+            Notification.MessagingStyle st;
+            if (Build.VERSION.SDK_INT >= 28) {
+                android.app.Person.Builder m = new android.app.Person.Builder().setName(from).setKey(tag + from);
+                if (p != null && !many) m.setIcon(android.graphics.drawable.Icon.createWithBitmap(p));
+                st = new Notification.MessagingStyle(new android.app.Person.Builder().setName("Siz").build());
+                st.setGroupConversation(many);
+                synchronized (said) { add(tag, new Notification.MessagingStyle.Message(what, System.currentTimeMillis(), m.build())); for (Notification.MessagingStyle.Message x : said.get(tag)) st.addMessage(x); }
+            } else {
+                st = new Notification.MessagingStyle("Siz");
+                synchronized (said) { add(tag, new Notification.MessagingStyle.Message(what, System.currentTimeMillis(), from)); for (Notification.MessagingStyle.Message x : said.get(tag)) st.addMessage(x); }
+            }
+            if (many) st.setConversationTitle(title);
+            b.setStyle(st);
+            if (!tag.endsWith("|a777")) {
+                int up = PendingIntent.FLAG_UPDATE_CURRENT;
+                if (!"kanal".equals(kind)) {
+                    Intent a = new Intent(MainActivity.this, Note.class).setAction("javob:" + tag).putExtra("tag", tag);
+                    PendingIntent q = PendingIntent.getBroadcast(MainActivity.this, tag.hashCode(), a, up | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0));
+                    b.addAction(new Notification.Action.Builder(null, words("Javob berish", "Ответить", "Reply"), q)
+                            .addRemoteInput(new android.app.RemoteInput.Builder(Note.KEY).setLabel(words("Xabar", "Сообщение", "Message")).build()).build());
+                }
+                Intent o = new Intent(MainActivity.this, Note.class).setAction("oqildi:" + tag).putExtra("tag", tag);
+                b.addAction(new Notification.Action.Builder(null, words("O‘qildi", "Прочитано", "Mark as read"),
+                        PendingIntent.getBroadcast(MainActivity.this, tag.hashCode() + 1, o, up | PendingIntent.FLAG_IMMUTABLE)).build());
             }
             getSystemService(NotificationManager.class).notify(tag, 1, b.build());
         }
+
+        private void add(String tag, Notification.MessagingStyle.Message m) {
+            List<Notification.MessagingStyle.Message> l = said.get(tag);
+            if (l == null) said.put(tag, l = new ArrayList<>());
+            l.add(m);
+            if (l.size() > 8) l.remove(0);
+        }
+
+        private String lang = "uz";
+
+        private String words(String uz, String ru, String en) { return "ru".equals(lang) ? ru : "en".equals(lang) ? en : uz; }
+
+        @JavascriptInterface
+        public void lang(String l) { lang = l; }
+
+        /** Bildirishnomadan kelgan javob va “O‘qildi”lar. */
+        @JavascriptInterface
+        public String acts() { return Note.take(MainActivity.this); }
+
+        @JavascriptInterface
+        public String ver() {
+            try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (PackageManager.NameNotFoundException e) { return ""; }
+        }
+
+        @JavascriptInterface
+        public void keep(boolean on) {
+            runOnUiThread(() -> {
+                if (on) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            });
+        }
+
+        @JavascriptInterface
+        public int ntState() { return getSystemService(NotificationManager.class).areNotificationsEnabled() ? 1 : 0; }
+
+        @JavascriptInterface
+        public void ntSettings() {
+            runOnUiThread(() -> {
+                try { startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName())); }
+                catch (ActivityNotFoundException e) { galSettings(); }
+            });
+        }
+
+        /** Bosh ekrandagi belgi: 0 dan 3 gacha. */
+        @JavascriptInterface
+        public void icon(int n) {
+            if (n < 0 || n > 3) return;
+            PackageManager m = getPackageManager();
+            for (int k = 0; k < 8; k++) {
+                int i = k % 4;
+                if ((k < 4) != (i == n)) continue; // avval yangisi yoqiladi, keyin eskisi o‘chadi
+                m.setComponentEnabledSetting(new android.content.ComponentName(getPackageName(), "uz.antela.app.Belgi" + i),
+                        i == n ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED : PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
+            }
+        }
+
+        @JavascriptInterface
+        public void ear(boolean on) { runOnUiThread(() -> ear.watch(on)); }
+
+        @JavascriptInterface
+        public void earPlay(String b64, int ms, float rate) {
+            byte[] d = Base64.decode(b64, Base64.DEFAULT);
+            runOnUiThread(() -> ear.play(d, ms, rate));
+        }
+
+        @JavascriptInterface
+        public int earPos() { runOnUiThread(() -> earAt = ear.at()); return earAt; }
+
+        @JavascriptInterface
+        public void earStop() { runOnUiThread(() -> { ear.stop(); earAt = -1; }); }
 
         @JavascriptInterface
         public int galState() { return Gallery.state(MainActivity.this); }
