@@ -14,3 +14,4 @@ jobs:
           echo "AUTH $(curl -s "$U/auth/v1/settings" -H "apikey: $K" | head -c 900)"
           for f in my_profile my_chats; do echo "RPC $f $(curl -s -X POST "$U/rest/v1/rpc/$f" -H "apikey: $K" -H 'Content-Type: application/json' -d '{}' | head -c 300)"; done
           echo "JADVAL $(curl -s "$U/rest/v1/messages?select=id&limit=1" -H "apikey: $K" | head -c 300)"
+# 1798469395
