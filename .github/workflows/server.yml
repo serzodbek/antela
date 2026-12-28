@@ -21,7 +21,7 @@ jobs:
           import re
           p='supabase/config.toml';s=open(p).read()
           i=s.index('[auth.email]');h,t=s[:i],s[i:]
-          t=re.sub(r'enable_confirmations = \w+','enable_confirmations = true',t,count=1);t=re.sub(r'max_frequency = "\w+"','max_frequency = "1s"',t,count=1);t=re.sub(r'otp_length = \d+','otp_length = 6',t,count=1)
+          t=re.sub(r'enable_confirmations = \w+','enable_confirmations = false',t,count=1);t=re.sub(r'max_frequency = "\w+"','max_frequency = "1s"',t,count=1);t=re.sub(r'otp_length = \d+','otp_length = 6',t,count=1)
           h=re.sub(r'email_sent = \d+','email_sent = 100',h)
           t+='\n[auth.email.template.magic_link]\nsubject = "ANTELA kodi"\ncontent_path = "./supabase/kod.html"\n[auth.email.template.confirmation]\nsubject = "ANTELA kodi"\ncontent_path = "./supabase/kod.html"\n'
           open(p,'w').write(h+t);open('supabase/kod.html','w').write('<p>Kod: <b>{{ .Token }}</b></p>')
@@ -36,7 +36,7 @@ jobs:
           cp $GITHUB_WORKSPACE/server/sinov.mjs . && set -a && . ../env.txt && set +a && node sinov.mjs
       - run: |
           pip install -q playwright && playwright install --with-deps chromium >/dev/null
-          mkdir -p /tmp/r && cd /tmp/r && set -a && . /tmp/s/env.txt && set +a && python3 $GITHUB_WORKSPACE/server/ikki.py
+          mkdir -p /tmp/r && cd /tmp/r && set -a && . /tmp/s/env.txt && set +a && psql "$DB_URL" -qc "delete from auth.users; delete from public.chats; alter sequence priv.num_seq restart 51" && python3 $GITHUB_WORKSPACE/server/ikki.py
       - if: always()
         run: |
           cd /tmp/r 2>/dev/null || exit 0

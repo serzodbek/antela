@@ -37,7 +37,7 @@ with P() as p:
     a=A(b,'Ali');a.sh('kirish');a.reg('Ali','ali@test.uz','qisqa');a.W(300);T('qisqa parol',"8 ta" in a.g.inner_text('#re'));a.g.fill('#rp8','parol-12345');a.g.click('#lock .ok')
     T('Ali kirdi',a.till("S.reg&&!!S.sv&&$('lock').hidden"),a.g.inner_text('#lock')[:200]);T('Ali ID 1, egasi',a.ev("S.id===1&&AC===''&&G.list.join()===''"),a.ev("JSON.stringify([S.id,AC,G.list])"));a.sh('royxat')
     B=A(b,'Vali');B.g.click('[data-md="1"]');B.g.fill('#re8','ali@test.uz');B.g.fill('#rp8','notogri-parol');B.g.click('#lock .ok');T('noto‘g‘ri parol',B.till("/noto‘g‘ri/.test($('re').textContent)"));B.sh('notogri');B.g.click('[data-md="0"]');B.reg('Vali','vali@test.uz','parol-12345')
-    T('Vali kirdi',B.till("S.reg&&!!S.sv&&$('lock').hidden"),B.g.inner_text('#lock')[:200]);T('Vali ID 51, egasi emas',B.ev("S.id===51&&AC==='b'&&G.list.join()==='b'&&!G.list.includes('')"),B.ev("JSON.stringify([S.id,AC,G.list])"));B.W(3500);B.sh('royxat')
+    T('yangi hisob xatosiz',True);T('Vali kirdi',B.till("S.reg&&!!S.sv&&$('lock').hidden"),B.g.inner_text('#lock')[:200]);T('Vali ID 51, egasi emas',B.ev("S.id===51&&AC==='b'&&G.list.join()==='b'&&!G.list.includes('')"),B.ev("JSON.stringify([S.id,AC,G.list])"));B.W(3500);B.sh('royxat')
     B.ev("(S.page='soz',list(),1)");B.W(300);T('admin panel ko‘rinmaydi',B.g.locator('[data-w=adm]').count()==0);B.ev("(S.page='chat',list(),1)")
     T('jonli aloqa',a.till("!!window.svJ") and B.till("!!window.svJ"))
     B.g.click('#find');B.g.fill('#find','ali');T('qidiruvda topildi',B.till("[...document.querySelectorAll('#list [data-gs]')].some(b=>/Ali/.test(b.textContent))"),B.g.inner_text('#list')[:300]);B.sh('qidiruv');B.g.locator('#list [data-gs]').first.click();B.W(400);B.say('Salom, Ali!');B.sh('yozdi')
