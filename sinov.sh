@@ -65,7 +65,7 @@ for _ in range(4):
     if any(n.getAttribute('text')=='Profile' for n in nodes()):break
     sh('input','keyevent','BACK');time.sleep(2)
 tap('Profile');shot('E-profil');sh('input','swipe','500','1600','500','500','300');time.sleep(2)
-tap('Settings');tap('Account',exact=False);tap('Switch account',exact=False);shot('E0-almashtirish');tap('Add account',exact=False);time.sleep(2);shot('E1-yangi')
+tap('Settings');tap('Name, color',exact=False,wait=3);sh('input','swipe','500','1500','500','700','300');time.sleep(1);tap('Switch account',exact=False);shot('E0-almashtirish');tap('Add account',exact=False);time.sleep(2);shot('E1-yangi')
 ed();sh('input','text','Vali');sh('input','keyevent','ENTER');time.sleep(6);shot('F-vali');ed(False);shot('L1-qidiruv');sh('input','text','kitob');time.sleep(2);shot('L2-topildi');tap('Kitobxon',exact=False,wait=3);shot('L3-korish');tap('Subscribe',wait=3);shot('L4-obuna')
 sh('input','keyevent','BACK');time.sleep(2);shot('L5-qaytdi');sh('input','keyevent','BACK');time.sleep(2);shot('L6-royxat');tap('New chat',wait=3);shot('G0-kontakt');tap('Kamol',exact=False);shot('G-chat')
 ed();sh('input','text','Salom');time.sleep(1);tap('Send',wait=1);shot('H-tepadan');time.sleep(2)
@@ -78,7 +78,7 @@ D=sh('dumpsys','package','uz.antela.app');print('LAUNCHER',re.findall(r'uz.antel
 for _ in range(4):
     if any(n.getAttribute('text')=='Settings' for n in nodes()):break
     sh('input','keyevent','BACK');time.sleep(2)
-tap('Settings',wait=3);sh('input','swipe','500','1700','500','700','300');time.sleep(1);tap('App icon',exact=False,wait=3) or (sh('input','swipe','500','1700','500','700','300'),time.sleep(1),tap('App icon',exact=False,wait=3));shot('M1-belgi');tap('Bright',exact=False,wait=6) or tap('Vivid',exact=False,wait=6);shot('M2-belgi');sh('input','keyevent','HOME');time.sleep(3);sh('input','swipe','500','1900','500','500','300');time.sleep(4);shot('M3-boshekran');print('YOQILGAN',re.findall(r'(?:enabled|disabled)Components:[^=]{0,300}',sh('dumpsys','package','uz.antela.app'))[:2])
+tap('Settings',wait=3);tap('Classic theme',exact=False,wait=3);sh('input','swipe','500','1700','500','300','300');time.sleep(1);sh('input','swipe','500','1700','500','300','300');time.sleep(1);tap('App icon',exact=False,wait=3) or (sh('input','swipe','500','1700','500','700','300'),time.sleep(1),tap('App icon',exact=False,wait=3));shot('M1-belgi');tap('Bright',exact=False,wait=6) or tap('Vivid',exact=False,wait=6);shot('M2-belgi');sh('input','keyevent','HOME');time.sleep(3);sh('input','swipe','500','1900','500','500','300');time.sleep(4);shot('M3-boshekran');print('YOQILGAN',re.findall(r'(?:enabled|disabled)Components:[^=]{0,300}',sh('dumpsys','package','uz.antela.app'))[:2])
 sh('am','start','-W','-n','uz.antela.app/.MainActivity');time.sleep(4);shot('M4-qayta')
 print(sh('dumpsys','notification','--noredact')[:0])
 PY
