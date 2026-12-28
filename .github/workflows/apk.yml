@@ -1,7 +1,7 @@
 name: ANTELA APK
 on:
   push:
-    branches: [main]
+    branches: [main, ish]
   workflow_dispatch:
 permissions:
   contents: write
@@ -18,7 +18,8 @@ jobs:
       - run: cp app/build/outputs/apk/release/app-release.apk ANTELA.apk
       - uses: actions/upload-artifact@v4
         with: { name: ANTELA, path: ANTELA.apk }
-      - run: gh release create "sinov-${{ github.run_number }}" ANTELA.apk --title "ANTELA sinov ${{ github.run_number }}" --notes "Telefonda ANTELA.apk ni bosib yuklab oling."
+      - if: github.ref == 'refs/heads/main'
+        run: gh release create "sinov-${{ github.run_number }}" ANTELA.apk --title "ANTELA sinov ${{ github.run_number }}" --notes "Telefonda ANTELA.apk ni bosib yuklab oling."
         env: { GH_TOKEN: '${{ github.token }}' }
   sinov:
     needs: apk

@@ -37,20 +37,23 @@ def ed(last=True):
 tap('Chats');shot('A1-chatlar');tap('Invite a friend',wait=4);shot('A2-taklif')
 if not any(n.getAttribute('text')=='Profile' for n in nodes()):sh('input','keyevent','BACK');time.sleep(2)
 tap('Menu') or tap('Menyu');shot('A3-menyu');tap('Saved messages',exact=False)
-tap('Attach',wait=6);shot('B-galereya')
-P=[n for n in nodes() if re.match('Photo taken|Video taken',n.getAttribute('content-desc') or '')]
-print('RASMLAR',[(n.getAttribute('content-desc'),n.getAttribute('bounds')) for n in P])
-for n in P[-3:]:
-    a,b,c,d=map(int,re.findall(r'\d+',n.getAttribute('bounds')));sh('input','tap',str((a+c)//2),str((b+d)//2));time.sleep(1)
-shot('B1-tanlandi')
-for k in ('Add (3)','Add (2)','Add (1)','Add','Done'):
-    if any(k==n.getAttribute('text') for n in nodes()):tap(k,wait=6);break
-shot('B2-panel');tap('Send',wait=4);shot('B3-albom');tap('Open video',exact=False,wait=4);shot('B4-video');sh('input','keyevent','BACK');time.sleep(2)
-tap('Attach',wait=5);sh('input','keyevent','BACK');time.sleep(2);shot('C-panel');tap('File');shot('C1-fayl');tap('Choose a file',exact=False,wait=5);shot('C3-hujjat');tap('Audio',wait=3);shot('C31-audio');tap('kuyi',exact=False,wait=5) or tap('sinov.mp3',exact=False,wait=5);shot('C4-fayllar');tap('Send',wait=4);shot('C5-musiqa')
+tap('Attach',wait=3);shot('B-ruxsat')
+for k in ('Allow all','Allow','Allow all photos'):
+    if any(k==n.getAttribute('text') for n in nodes()):tap(k,wait=4);break
+shot('B-galereya')
+P=[n for n in nodes() if re.match('Photo \\d|Video \\d',n.getAttribute('content-desc') or n.getAttribute('text') or '')]
+print('RASMLAR',[(n.getAttribute('content-desc'),n.getAttribute('text'),n.getAttribute('bounds')) for n in P])
+for n in P[:3]:
+    a,b,c,d=map(int,re.findall(r'\d+',n.getAttribute('bounds')));sh('input','tap',str((a+c)//2),str((b+d)//2));time.sleep(2)
+shot('B1-tanlandi');tap('Send',wait=5);shot('B3-albom')
+tap('Open video',exact=False,wait=4);shot('B4-video');sh('input','keyevent','BACK');time.sleep(2)
+tap('Attach',wait=3);shot('C-panel');tap('File');shot('C1-fayl');tap('Choose a file',exact=False,wait=5);shot('C3-hujjat');tap('Audio',wait=3);shot('C31-audio');tap('kuyi',exact=False,wait=5) or tap('sinov.mp3',exact=False,wait=5);shot('C4-fayllar');tap('Send',wait=4);shot('C5-musiqa')
 tap('Play',exact=False,wait=3);shot('C6-ijro')
 if not any(n.getAttribute('class')=='android.widget.EditText' for n in nodes()):sh('input','keyevent','BACK');time.sleep(2)
 if any(n.getAttribute('text') in('File','Choose a file') for n in nodes()):sh('input','keyevent','BACK');time.sleep(2)
 ed();sh('input','text','Birinchi');time.sleep(1);tap('Send');shot('C2-yozildi');sh('input','keyevent','BACK');time.sleep(2)
+if not any(n.getAttribute('text')=='Profile' for n in nodes()):sh('input','keyevent','BACK');time.sleep(2)
+sh('am','start','-a','android.intent.action.SEND','-t','text/plain','--es','android.intent.extra.TEXT','Boshqa-ilovadan','-n','uz.antela.app/.MainActivity');time.sleep(4);shot('S1-ulash');tap('Saved messages',exact=False,wait=3);shot('S2-ulash');sh('input','keyevent','BACK');time.sleep(2)
 if not any(n.getAttribute('text')=='Profile' for n in nodes()):sh('input','keyevent','BACK');time.sleep(2)
 tap('New chat',wait=3);tap('New channel',wait=3);ed(False);sh('input','text','Kitobxon');time.sleep(1);shot('K1-kanal')
 for _ in range(3):

@@ -52,12 +52,14 @@ import java.util.List;
 public class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final String START = "https://" + HOST + "/index.html";
-    private static final int PICK = 1, ASK_WEB = 2, ASK_SHOT = 3, ASK_GEO = 4, ASK_NOTE = 5, MIN_WEBVIEW = 123;
+    private static final int PICK = 1, ASK_WEB = 2, ASK_SHOT = 3, ASK_GEO = 4, ASK_NOTE = 5, ASK_GAL = 6, MIN_WEBVIEW = 123;
 
     private FrameLayout root;
     private WebView web;
     private ValueCallback<Uri[]> picked;
     private Uri shot;
+    private final List<Uri> given = new ArrayList<>();
+    private String givenText = "";
     private boolean shotVideo;
     private PermissionRequest webAsk;
     private GeolocationPermissions.Callback geoAsk;
@@ -68,6 +70,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         if (state0(state)) Picks.clean(this);
+        if (state0(state)) take(getIntent());
         root = new FrameLayout(this);
         setContentView(root);
         if (Build.VERSION.SDK_INT >= 30) {
@@ -106,6 +109,7 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         setIntent(i);
+        take(i);
         String t = i.getStringExtra("chat");
         if (t != null && web != null) web.evaluateJavascript("window.anOpen&&anOpen(" + JSONObject.quote(t) + ")", null);
     }
@@ -231,10 +235,41 @@ public class MainActivity extends Activity {
         super.onRequestPermissionsResult(code, names, res);
         if (code == ASK_WEB && webAsk != null) { grantWeb(webAsk); webAsk = null; }
         else if (code == ASK_SHOT) { if (has(Manifest.permission.CAMERA)) takeShot(); else answer(null); }
+        else if (code == ASK_GAL) js("window.anGal&&anGal(" + (Gallery.state(this) > 0) + ")");
         else if (code == ASK_GEO && geoAsk != null) {
             geoAsk.invoke(geoOrigin, has(Manifest.permission.ACCESS_COARSE_LOCATION), false);
             geoAsk = null;
         }
+    }
+
+    private void js(String code) { if (web != null) web.evaluateJavascript(code, null); }
+
+    /** Boshqa ilovadan “Ulashish” orqali kelgan matn va fayllar. */
+    private void take(Intent i) {
+        String a = i == null ? null : i.getAction();
+        if (!Intent.ACTION_SEND.equals(a) && !Intent.ACTION_SEND_MULTIPLE.equals(a)) return;
+        if ((i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
+        final List<Uri> l = new ArrayList<>();
+        try {
+            if (Intent.ACTION_SEND.equals(a)) { Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM); if (u != null) l.add(u); }
+            else { ArrayList<Uri> m = i.getParcelableArrayListExtra(Intent.EXTRA_STREAM); if (m != null) l.addAll(m); }
+        } catch (RuntimeException e) { return; }
+        CharSequence t = i.getCharSequenceExtra(Intent.EXTRA_TEXT);
+        final String text = t == null ? "" : t.length() > 4000 ? t.toString().substring(0, 4000) : t.toString();
+        i.setAction(Intent.ACTION_MAIN);
+        new Thread(() -> {
+            List<Uri> ok = new ArrayList<>();
+            for (Uri u : l) {
+                // faqat boshqa ilovaning content manzili: o‘z ichki fayllarimiz so‘ralmasin
+                if (ok.size() > 9 || !"content".equals(u.getScheme()) || u.getAuthority() == null || u.getAuthority().contains(getPackageName())) continue;
+                Uri c = Picks.copy(getApplicationContext(), u);
+                if (Picks.AUTH.equals(c.getAuthority())) ok.add(c);
+            }
+            runOnUiThread(() -> {
+                synchronized (given) { given.clear(); given.addAll(ok); givenText = text; }
+                js("window.anShare&&anShare()");
+            });
+        }).start();
     }
 
     private static String need(String r) {
@@ -255,6 +290,16 @@ public class MainActivity extends Activity {
             Uri u = q.getUrl();
             if (!HOST.equals(u.getHost())) return null;
             String p = u.getPath() == null || u.getPath().length() < 2 ? "index.html" : u.getPath().substring(1);
+            try {
+                if (p.startsWith("_g/")) return Gallery.open(MainActivity.this, p);
+                if (p.startsWith("_s/")) {
+                    Uri g;
+                    synchronized (given) { g = given.get(Integer.parseInt(p.substring(3))); }
+                    return new WebResourceResponse(getContentResolver().getType(g), null, getContentResolver().openInputStream(g));
+                }
+            } catch (IOException | RuntimeException e) {
+                return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null, new ByteArrayInputStream(new byte[0]));
+            }
             String t = p.endsWith(".html") ? "text/html" : p.endsWith(".css") ? "text/css" : p.endsWith(".woff") ? "font/woff" : p.endsWith(".js") ? "text/javascript" : "application/octet-stream";
             try { return new WebResourceResponse(t, t.startsWith("text") ? "utf-8" : null, getAssets().open(p)); }
             catch (IOException e) {
@@ -393,12 +438,63 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public int galState() { return Gallery.state(MainActivity.this); }
+
+        @JavascriptInterface
+        public void galAsk() { runOnUiThread(() -> requestPermissions(Gallery.wants(), ASK_GAL)); }
+
+        @JavascriptInterface
+        public String gallery(String bucket, int from, int count) { return Gallery.list(MainActivity.this, bucket, from, count); }
+
+        @JavascriptInterface
+        public String galAlbums() { return Gallery.albums(MainActivity.this); }
+
+        @JavascriptInterface
+        public void galSettings() {
+            runOnUiThread(() -> {
+                try { startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null))); }
+                catch (ActivityNotFoundException e) { /* sozlama oynasi yo‘q telefon */ }
+            });
+        }
+
+        @JavascriptInterface
+        public void sound(String kind) {
+            if (!kind.matches("shaxsiy|guruh|kanal")) return;
+            runOnUiThread(() -> {
+                try {
+                    startActivity(new Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName())
+                            .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, kind));
+                } catch (ActivityNotFoundException e) { /* sozlama oynasi yo‘q telefon */ }
+            });
+        }
+
+        @JavascriptInterface
+        public String shared() {
+            try {
+                JSONObject o = new JSONObject();
+                org.json.JSONArray f = new org.json.JSONArray();
+                synchronized (given) {
+                    for (int i = 0; i < given.size(); i++)
+                        f.put(new JSONObject().put("i", i).put("n", given.get(i).getLastPathSegment()).put("t", getContentResolver().getType(given.get(i))));
+                    o.put("t", givenText).put("f", f);
+                    givenText = "";
+                }
+                return o.toString();
+            } catch (org.json.JSONException e) { return "null"; }
+        }
+
+        @JavascriptInterface
+        public void sharedDone() { synchronized (given) { given.clear(); givenText = ""; } }
+
+        @JavascriptInterface
         public void share(String text) {
             runOnUiThread(() -> {
                 Intent i = new Intent(Intent.ACTION_SEND);
                 i.setType("text/plain");
                 i.putExtra(Intent.EXTRA_TEXT, text.length() > 4000 ? text.substring(0, 4000) : text);
-                try { startActivity(Intent.createChooser(i, null)); } catch (Exception e) { }
+                Intent ch = Intent.createChooser(i, null).putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, new android.content.ComponentName[]{new android.content.ComponentName(MainActivity.this, MainActivity.class)});
+                try { startActivity(ch); } catch (Exception e) { }
             });
         }
 
