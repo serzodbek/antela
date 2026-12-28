@@ -20,7 +20,7 @@ def tap(t,exact=True,last=False,wait=2):
     L=[n for n in nodes() if any((v==t if exact else t in v) for v in (n.getAttribute('text'),n.getAttribute('content-desc')))]
     if not L:print('TOPILMADI',t,[n.getAttribute('text') for n in nodes()][:40]);return 0
     a,b,c,d=map(int,re.findall(r'\d+',L[-1 if last else 0].getAttribute('bounds')));sh('input','tap',str((a+c)//2),str((b+d)//2));time.sleep(wait);print('bosildi',t);return 1
-sh('am','start','-W','-n','uz.antela.app/.MainActivity');time.sleep(20);shot('1-ochilish')
+sh('am','start','-W','-n','uz.antela.app/.MainActivity','--ez','sinov','true');time.sleep(20);shot('1-ochilish')
 tap('Рус') and tap('Eng');shot('2-ozbekcha');tap('Skip');shot('3-kirish')
 for n in nodes():
     if n.getAttribute('class')=='android.widget.EditText':
@@ -53,7 +53,7 @@ if not any(n.getAttribute('class')=='android.widget.EditText' for n in nodes()):
 if any(n.getAttribute('text') in('File','Choose a file') for n in nodes()):sh('input','keyevent','BACK');time.sleep(2)
 ed();sh('input','text','Birinchi');time.sleep(1);tap('Send');shot('C2-yozildi');sh('input','keyevent','BACK');time.sleep(2)
 if not any(n.getAttribute('text')=='Profile' for n in nodes()):sh('input','keyevent','BACK');time.sleep(2)
-sh('am','start','-a','android.intent.action.SEND','-t','text/plain','--es','android.intent.extra.TEXT','Boshqa-ilovadan','-n','uz.antela.app/.MainActivity');time.sleep(4);shot('S1-ulash');tap('Saved messages',exact=False,wait=3);shot('S2-ulash');sh('input','keyevent','BACK');time.sleep(2)
+sh('am','start','-a','android.intent.action.SEND','-t','text/plain','--es','android.intent.extra.TEXT','Boshqa-ilovadan','-n','uz.antela.app/.MainActivity','--ez','sinov','true');time.sleep(4);shot('S1-ulash');tap('Saved messages',exact=False,wait=3);shot('S2-ulash');sh('input','keyevent','BACK');time.sleep(2)
 if not any(n.getAttribute('text')=='Profile' for n in nodes()):sh('input','keyevent','BACK');time.sleep(2)
 tap('New chat',wait=3);tap('New channel',wait=3);ed(False);sh('input','text','Kitobxon');time.sleep(1);shot('K1-kanal')
 for _ in range(3):
@@ -79,7 +79,7 @@ for _ in range(4):
     if any(n.getAttribute('text')=='Settings' for n in nodes()):break
     sh('input','keyevent','BACK');time.sleep(2)
 tap('Settings',wait=3);tap('Appearance',exact=False,wait=3);sh('input','swipe','500','1700','500','300','300');time.sleep(1);sh('input','swipe','500','1700','500','300','300');time.sleep(1);tap('App icon',exact=False,wait=3) or (sh('input','swipe','500','1700','500','700','300'),time.sleep(1),tap('App icon',exact=False,wait=3));shot('M1-belgi');tap('Bright',exact=False,wait=6) or tap('Vivid',exact=False,wait=6);shot('M2-belgi');sh('input','keyevent','HOME');time.sleep(3);sh('input','swipe','500','1900','500','500','300');time.sleep(4);shot('M3-boshekran');print('YOQILGAN',re.findall(r'(?:enabled|disabled)Components:[^=]{0,300}',sh('dumpsys','package','uz.antela.app'))[:2])
-sh('am','start','-W','-n','uz.antela.app/.MainActivity');time.sleep(4);shot('M4-qayta')
+sh('am','start','-W','-n','uz.antela.app/.MainActivity','--ez','sinov','true');time.sleep(4);shot('M4-qayta')
 print(sh('dumpsys','notification','--noredact')[:0])
 PY
 adb logcat -d | grep -iE "chromium|AndroidRuntime|antela" > logcat.txt || true

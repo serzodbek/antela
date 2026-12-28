@@ -65,6 +65,7 @@ public class MainActivity extends Activity {
     private GeolocationPermissions.Callback geoAsk;
     private String geoOrigin;
     private volatile String chatToOpen;
+    private volatile boolean demo;
     private static java.lang.ref.WeakReference<MainActivity> now = new java.lang.ref.WeakReference<>(null);
     private Ear ear;
     private volatile int earAt = -1;
@@ -100,6 +101,7 @@ public class MainActivity extends Activity {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, this::goBack);
         }
         channels();
+        demo = getIntent() != null && getIntent().getBooleanExtra("sinov", false);
         chatToOpen = getIntent() == null ? null : getIntent().getStringExtra("chat");
         if (tooOld()) return;
         openWeb();
@@ -548,6 +550,10 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void earStop() { runOnUiThread(() -> { ear.stop(); earAt = -1; }); }
+
+        /** Emulyator sinovi: serverga ulanmasdan ishlaydi. */
+        @JavascriptInterface
+        public boolean demo() { return demo; }
 
         @JavascriptInterface
         public int galState() { return Gallery.state(MainActivity.this); }
