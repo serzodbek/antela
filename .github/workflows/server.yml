@@ -21,9 +21,9 @@ jobs:
           import re
           p='supabase/config.toml';s=open(p).read()
           i=s.index('[auth.email]');h,t=s[:i],s[i:]
-          t=re.sub(r'enable_confirmations = \w+','enable_confirmations = false',t,count=1);t=re.sub(r'max_frequency = "\w+"','max_frequency = "1s"',t,count=1);t=re.sub(r'otp_length = \d+','otp_length = 6',t,count=1)
+          t=re.sub(r'enable_confirmations = \w+','enable_confirmations = true',t,count=1);t=re.sub(r'max_frequency = "\w+"','max_frequency = "1s"',t,count=1);t=re.sub(r'otp_length = \d+','otp_length = 6',t,count=1)
           h=re.sub(r'email_sent = \d+','email_sent = 100',h)
-          t+='\n[auth.email.template.magic_link]\nsubject = "ANTELA kodi"\ncontent_path = "./supabase/kod.html"\n[auth.email.template.confirmation]\nsubject = "ANTELA kodi"\ncontent_path = "./supabase/kod.html"\n'
+          t+='\n[auth.email.template.magic_link]\nsubject = "ANTELA kodi"\ncontent_path = "./supabase/kod.html"\n[auth.email.template.confirmation]\nsubject = "ANTELA kodi"\ncontent_path = "./supabase/kod.html"\n[auth.email.template.recovery]\nsubject = "ANTELA kodi"\ncontent_path = "./supabase/kod.html"\n'
           open(p,'w').write(h+t);open('supabase/kod.html','w').write('<p>Kod: <b>{{ .Token }}</b></p>')
           P
           supabase start --workdir /tmp/s -x studio,logflare,vector,edge-runtime,imgproxy,postgres-meta
