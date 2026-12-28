@@ -3,7 +3,7 @@ on:
   push:
     branches: [server]
 permissions:
-  contents: read
+  contents: write
 jobs:
   sinov:
     runs-on: ubuntu-latest
@@ -34,6 +34,10 @@ jobs:
           psql "$DB" -v ON_ERROR_STOP=1 -q -f $GITHUB_WORKSPACE/server/antela.sql 2>/dev/null
           mkdir t && cd t && npm init -y >/dev/null && npm i @supabase/supabase-js@2 >/dev/null
           cp $GITHUB_WORKSPACE/server/sinov.mjs . && set -a && . ../env.txt && set +a && node sinov.mjs
-      - name: haqiqiy server javob beradimi
+      - run: |
+          pip install -q playwright && playwright install --with-deps chromium >/dev/null
+          mkdir -p /tmp/r && cd /tmp/r && set -a && . /tmp/s/env.txt && set +a && python3 $GITHUB_WORKSPACE/server/ikki.py
+      - if: always()
         run: |
-          curl -s "https://pzanvwdxufezupzhsuaz.supabase.co/auth/v1/settings" -H "apikey: sb_publishable_FnZDJiFbuelWJ5lktxfjWQ_WRFrePGU" | head -c 900
+          cd /tmp/r 2>/dev/null || exit 0
+          git init -q -b srasm && git add -A && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Server sinovi ${{ github.run_number }}" && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" srasm
