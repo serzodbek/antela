@@ -31,7 +31,7 @@ for n in nodes():
         a,b,c,d=map(int,re.findall(r'\d+',n.getAttribute('bounds')));sh('input','tap',str((a+c)//2),str((b+d)//2));time.sleep(1);break
 sh('input','text','Kamol');time.sleep(1);shot('4-klaviatura');sh('input','keyevent','ENTER');time.sleep(4);shot('5-ruxsat');tap('Allow');shot('5b-chatlar')
 sh('svc','wifi','disable');sh('svc','data','disable');time.sleep(4);shot('D-ulanmoqda');sh('svc','wifi','enable');sh('svc','data','enable');time.sleep(5)
-tap('Clips',wait=5);shot('6-clips');tap('Settings');shot('7-sozlamalar');tap('Profile');shot('8-profil')
+tap('Video',wait=5);shot('6-clips');tap('Settings');shot('7-sozlamalar');tap('Profile');shot('8-profil')
 sh('input','keyevent','BACK');time.sleep(2);shot('9-orqaga')
 def ed(last=True):
     E=[n for n in nodes() if n.getAttribute('class')=='android.widget.EditText']
@@ -86,7 +86,7 @@ tap('Settings',wait=3);sh('input','swipe','160','434','160','145','400');time.sl
 sh('am','start','-W','-n','uz.antela.app/.MainActivity','--ez','sinov','true');time.sleep(4);shot('M4-qayta')
 print(sh('dumpsys','notification','--noredact')[:0])
 tap('Back',wait=2);tap('Back',wait=2)
-tap('Clips',wait=3);tap('Videos',wait=3);shot('V1-videolar');tap('Add video',wait=4);shot('V2-tanlash')
+tap('Video',wait=3);tap('Long',wait=3);shot('V1-videolar');tap('Add video',wait=4);shot('V2-tanlash')
 V=[n for n in nodes() if re.search('(?i)video|media item',n.getAttribute('content-desc')) and n.getAttribute('bounds')!='[0,0][0,0]' and re.search('taken|Media|sinov|0:0',n.getAttribute('content-desc')+n.getAttribute('text'))]
 print('VIDEOLAR',[(n.getAttribute('content-desc'),n.getAttribute('bounds')) for n in V][:6],[n.getAttribute('content-desc') for n in nodes() if n.getAttribute('content-desc')][:20])
 if V:
@@ -95,7 +95,7 @@ if V:
         if any(n.getAttribute('text')==k for n in nodes()):tap(k,wait=3);break
     time.sleep(3);shot('V3-qayerga');tap('Long video',exact=False,wait=5);shot('V4-tahrir');tap('Posting settings',exact=False,wait=2);shot('V5-sozlama');tap('360p',wait=1);tap('Done',wait=2);shot('V6-360')
     tap('Post',wait=2);sh('input','text','Sinovvideo');time.sleep(2);shot('V7-nom');tap('Post',wait=1);shot('V8-tayyorlanmoqda');time.sleep(20);shot('V9-tayyor');print('ZIP',sp.run('adb logcat -d -s ANTELA-zip | tail -4',shell=True,capture_output=True,text=True).stdout)
-    sh('am','force-stop','uz.antela.app');time.sleep(2);sh('am','start','-W','-n','uz.antela.app/.MainActivity','--ez','sinov','true');time.sleep(15);tap('Clips',wait=4);tap('Videos',wait=5);shot('W1-qayta');sh('input','tap','160','150');time.sleep(4);shot('W2-ijro');sh('input','keyevent','BACK');time.sleep(2)
+    sh('am','force-stop','uz.antela.app');time.sleep(2);sh('am','start','-W','-n','uz.antela.app/.MainActivity','--ez','sinov','true');time.sleep(15);tap('Video',wait=4);tap('Long',wait=5);shot('W1-qayta');sh('input','tap','160','150');time.sleep(4);shot('W2-ijro');sh('input','keyevent','BACK');time.sleep(2)
 tap('Chats',last=True,wait=3);tap('News',wait=4);shot('N1-mavzular');tap('Nature',wait=1);tap('Food',wait=1);tap('Music',wait=1);tap('Done (3)',wait=5);shot('N2-news');tap('Write a post',wait=3);sh('input','text','Birinchi%spostim');time.sleep(1);shot('N3-yozish');tap('Post',wait=4);shot('N4-joylandi');sh('input','swipe','160','420','160','120','300');time.sleep(3);shot('N5-pastda');sh('input','keyevent','BACK');time.sleep(2);shot('N6-orqaga')
 PY
 adb logcat -d | grep -iE "chromium|AndroidRuntime|antela" > logcat.txt || true
