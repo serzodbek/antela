@@ -41,13 +41,14 @@ do $$declare t text;begin
   execute format('alter table public.%I enable row level security',t);execute format('revoke all on public.%I from public,anon,authenticated',t);end loop;
 end$$;
 
+create table if not exists public.limits(user_id uuid primary key references public.profiles on delete cascade, ban boolean not null default false, until timestamptz, reason text not null default '', created_at timestamptz not null default now());
 create or replace function priv.boss() returns boolean language sql stable security definer set search_path='' as
 $$select exists(select 1 from public.profiles where id=(select auth.uid()) and owner)$$;
 create or replace function priv.apart(u uuid) returns boolean language sql stable security definer set search_path='' as
 $$select exists(select 1 from public.blocks b where b.owner=u and b.user_id=(select auth.uid()) or b.owner=(select auth.uid()) and b.user_id=u)$$;
 -- egasi hammasini; boshqalar vaqti kelgan va o‘ziga ochilganini; ANTELA egasi shaxsiylarini ko‘rmaydi
 create or replace function priv.clip_see(x public.clips) returns boolean language sql stable security definer set search_path='' as
-$$select x.owner=(select auth.uid()) or x.vis<>'me' and x.shown_at<=now() and (priv.boss() or not x.hidden and not priv.apart(x.owner) and (x.vis in('all','link') or exists(select 1 from public.follows f where f.user_id=(select auth.uid()) and f.target=x.owner)))$$;
+$$select x.owner=(select auth.uid()) or x.vis<>'me' and x.shown_at<=now() and (priv.boss() or not x.hidden and not priv.apart(x.owner) and not exists(select 1 from public.limits l where l.user_id=x.owner and l.ban and (l.until is null or l.until>now())) and (x.vis in('all','link') or exists(select 1 from public.follows f where f.user_id=(select auth.uid()) and f.target=x.owner)))$$;
 create or replace function priv.clip_ok(c uuid) returns boolean language sql stable security definer set search_path='' as
 $$select exists(select 1 from public.clips x where x.id=c and priv.clip_see(x))$$;
 create or replace function priv.clip_row(c public.clips) returns jsonb language sql stable security definer set search_path='' as
@@ -184,10 +185,152 @@ end$$;
 create or replace function public.clip_reports() returns setof jsonb language sql stable security definer set search_path='' as
 $$select jsonb_build_object('n',count(*),'why',(array_agg(distinct r.reason))[1:5],'at',max(r.created_at),'clip',priv.clip_row(c)) from public.reports r join public.clips c on c.id=r.clip_id where priv.boss() and not c.checked group by c.id order by count(*) desc limit 100$$;
 create or replace function public.clip_judge(p_id uuid,p_ok boolean) returns void language plpgsql security definer set search_path='' as $$
-begin if not priv.boss() then raise exception 'denied';end if;update public.clips set hidden=not p_ok,checked=true where id=p_id;end$$;
+begin if not priv.boss() then raise exception 'denied';end if;update public.clips set hidden=not p_ok,checked=true where id=p_id;insert into public.admin_log(act,target,name,info) select case when p_ok then 'keep' else 'hide' end,c.owner,coalesce(nullif(p.name,''),'ID '||p.num),left(coalesce(nullif(c.title,''),c.body),200) from public.clips c join public.profiles p on p.id=c.owner where c.id=p_id;end$$;
+
+-- ===== O‘chirilgan hisoblar: yozishma qoladi, ismi va rasmi o‘chadi =====
+alter table public.profiles add column if not exists gone boolean not null default false;
+alter table public.profiles drop constraint if exists profiles_id_fkey;
+create or replace function priv.bye_user() returns trigger language plpgsql security definer set search_path='' as $$
+begin
+ delete from public.clips where owner=old.id;delete from public.follows where user_id=old.id or target=old.id;delete from public.contacts where owner=old.id;delete from public.user_state where user_id=old.id;delete from public.blocks where owner=old.id;
+ update public.chats set deleted=true where owner=old.id and kind='k';
+ update public.profiles set name='',username=null,bio='',photo=null,privacy='{}',num=-abs(num),gone=true where id=old.id;return old;
+end$$;
+drop trigger if exists antela_bye_user on auth.users;
+create trigger antela_bye_user after delete on auth.users for each row execute function priv.bye_user();
+create or replace function priv.stay_gone() returns trigger language plpgsql set search_path='' as $$begin if old.gone then raise exception 'gone';end if;return new;end$$;
+drop trigger if exists antela_stay_gone on public.profiles;create trigger antela_stay_gone before update on public.profiles for each row execute function priv.stay_gone();
+create or replace function public.delete_account() returns void language plpgsql security definer set search_path='' as $$
+begin
+ if auth.uid() is null then raise exception 'no_auth';end if;
+ if exists(select 1 from public.profiles where id=auth.uid() and owner) then raise exception 'denied';end if;
+ delete from auth.users where id=auth.uid();
+end$$;
+create or replace function public.gone_of(p_ids uuid[]) returns uuid[] language sql stable security definer set search_path='' as
+$$select coalesce(array_agg(x),'{}') from unnest(p_ids[1:200]) x where auth.uid() is not null and not exists(select 1 from public.profiles p where p.id=x and not p.gone)$$;
+create or replace function public.my_chats() returns table(chat jsonb,me jsonb,peer jsonb,last jsonb,unread bigint) language sql stable security definer set search_path='' as $$
+ select to_jsonb(h),jsonb_build_object('role',m.role,'rights',m.rights,'last_read',m.last_read,'joined_at',m.joined_at),
+  (select jsonb_build_object('id',p.id,'num',p.num,'name',p.name,'username',p.username,'photo',p.photo,'bio',p.bio,'owner',p.owner,'gone',p.gone,'last_read',o.last_read) from public.members o join public.profiles p on p.id=o.user_id where h.kind='p' and o.chat_id=h.id and o.user_id<>m.user_id limit 1),
+  (select to_jsonb(x) from public.messages x where x.chat_id=h.id and not x.deleted and priv.sees_msg(h.id,x.created_at) order by x.id desc limit 1),
+  (select count(*) from (select 1 from public.messages x where x.chat_id=h.id and x.id>m.last_read and not x.deleted and x.sender is distinct from m.user_id and priv.sees_msg(h.id,x.created_at) limit 1000) q)
+ from public.members m join public.chats h on h.id=m.chat_id where m.user_id=auth.uid() and m.role in('owner','admin','member') and not h.deleted order by h.last_at desc limit 500$$;
+
+-- ===== Admin panel: faqat egaga =====
+create table if not exists public.notices(id bigint generated always as identity primary key, user_id uuid references public.profiles on delete cascade, kind text not null default 'msg', body text not null default '', data jsonb not null default '{}', created_at timestamptz not null default now());
+create table if not exists public.tickets(id bigint generated always as identity primary key, user_id uuid not null references public.profiles on delete cascade, kind text not null, body text not null, reply text, done boolean not null default false, created_at timestamptz not null default now());
+create table if not exists public.admin_log(id bigint generated always as identity primary key, act text not null, target uuid, name text not null default '', info text not null default '', created_at timestamptz not null default now());
+create table if not exists priv.days(day date not null, user_id uuid not null, primary key(day,user_id));
+alter table public.reports add column if not exists done boolean not null default false;
+create index if not exists notices_u on public.notices(user_id,id);create index if not exists tickets_d on public.tickets(done,id desc);create index if not exists profiles_seen on public.profiles(last_seen desc);
+do $$declare t text;begin
+ foreach t in array array['limits','notices','tickets','admin_log'] loop execute format('alter table public.%I enable row level security',t);execute format('revoke all on public.%I from public,anon,authenticated',t);end loop;
+end$$;
+alter table priv.days enable row level security;revoke all on priv.days from public,authenticated;
+create or replace function priv.today() returns date language sql stable set search_path='' as $$select (now() at time zone 'Asia/Tashkent')::date$$;
+create or replace function priv.need_boss() returns void language plpgsql stable security definer set search_path='' as $$begin if not priv.boss() then raise exception 'denied';end if;end$$;
+create or replace function priv.limited(u uuid) returns boolean language sql stable security definer set search_path='' as
+$$select exists(select 1 from public.limits where user_id=u and (until is null or until>now()))$$;
+create or replace function priv.banned(u uuid) returns boolean language sql stable security definer set search_path='' as
+$$select exists(select 1 from public.limits where user_id=u and ban and (until is null or until>now()))$$;
+-- cheklangan odam yoza olmaydi; o‘chirilgan hisobga yozib bo‘lmaydi
+create or replace function priv.guard() returns trigger language plpgsql security definer set search_path='' as $$
+begin
+ if auth.uid() is null then return new;end if;
+ if exists(select 1 from public.profiles where id=auth.uid() and gone) then raise exception 'gone';end if;
+ if tg_table_name='messages' then
+  if exists(select 1 from public.chats h join public.members m on m.chat_id=h.id join public.profiles p on p.id=m.user_id where h.id=new.chat_id and h.kind='p' and m.user_id<>auth.uid() and p.gone) then raise exception 'gone';end if;
+  if priv.limited(auth.uid()) and not exists(select 1 from public.chats h join public.members m on m.chat_id=h.id join public.profiles p on p.id=m.user_id where h.id=new.chat_id and h.kind='p' and p.owner) then raise exception 'limited';end if;
+ elsif tg_table_name='chats' then if new.kind<>'p' and priv.limited(auth.uid()) then raise exception 'limited';end if;
+ elsif priv.limited(auth.uid()) then raise exception 'limited';end if;
+ return new;
+end$$;
+drop trigger if exists antela_guard on public.messages;create trigger antela_guard before insert on public.messages for each row execute function priv.guard();
+drop trigger if exists antela_guard on public.clips;create trigger antela_guard before insert on public.clips for each row execute function priv.guard();
+drop trigger if exists antela_guard on public.clip_comments;create trigger antela_guard before insert on public.clip_comments for each row execute function priv.guard();
+drop trigger if exists antela_guard on public.chats;create trigger antela_guard before insert on public.chats for each row execute function priv.guard();
+
+create or replace function public.seen_now() returns void language sql security definer set search_path='' as
+$$update public.profiles set last_seen=now() where id=auth.uid();insert into priv.days select priv.today(),auth.uid() where auth.uid() is not null on conflict do nothing$$;
+-- ilova har daqiqada so‘raydi: cheklov bormi, ANTELA’dan yangi xabar bormi
+create or replace function public.pulse(p_after bigint default 0) returns jsonb language sql stable security definer set search_path='' as
+$$select jsonb_build_object('last',coalesce((select max(id) from public.notices),0),'limit',(select jsonb_build_object('ban',l.ban,'until',l.until,'reason',l.reason) from public.limits l where l.user_id=auth.uid() and (l.until is null or l.until>now())),
+ 'notices',case when p_after<0 then '[]' else coalesce((select jsonb_agg(x) from (select jsonb_build_object('id',n.id,'kind',n.kind,'body',n.body,'data',n.data,'at',n.created_at) x from public.notices n join public.profiles p on p.id=auth.uid() where n.id>p_after and (n.user_id is null or n.user_id=auth.uid()) and n.created_at>=p.created_at order by n.id limit 30) q),'[]') end) where auth.uid() is not null$$;
+create or replace function public.ask(p_kind text,p_text text) returns bigint language plpgsql security definer set search_path='' as $$
+declare r bigint;
+begin
+ if auth.uid() is null or p_kind not in('sup','fb','apl') or length(btrim(coalesce(p_text,''))) not between 1 and 2000 then raise exception 'bad_input';end if;
+ if (select count(*) from public.tickets where user_id=auth.uid() and created_at>now()-interval '1 day')>=20 then raise exception 'too_many';end if;
+ insert into public.tickets(user_id,kind,body) values(auth.uid(),p_kind,btrim(p_text)) returning id into r;return r;
+end$$;
+
+create or replace function public.panel() returns jsonb language plpgsql security definer set search_path='' as $$
+declare t date:=priv.today();
+begin
+ perform priv.need_boss();delete from priv.days where day<t-90;
+ return jsonb_build_object('people',(select count(*) from public.profiles where not gone),'fresh',(select count(*) from public.profiles where not gone and (created_at at time zone 'Asia/Tashkent')::date=t),
+  'online',(select count(*) from public.profiles where last_seen>now()-interval '90 seconds' and not gone),
+  'days',(select jsonb_agg(jsonb_build_object('d',d::date,'n',(select count(*) from priv.days where day=d::date),'j',(select count(*) from public.profiles where (created_at at time zone 'Asia/Tashkent')::date=d::date)) order by d) from generate_series(t-6,t,interval '1 day') d),
+  'msgs',(select count(*) from public.messages where not deleted),'msgs_day',(select count(*) from public.messages where not deleted and (created_at at time zone 'Asia/Tashkent')::date=t),
+  'posts',(select count(*) from public.clips where nw),'vids',(select count(*) from public.clips where not nw),'groups',(select count(*) from public.chats where kind<>'p' and not deleted),
+  'store',coalesce((select jsonb_object_agg(b,z) from (select bucket_id b,sum((metadata->>'size')::bigint) z from storage.objects group by 1) q),'{}'),'db',pg_database_size(current_database()),
+  'reports',(select count(distinct r.clip_id) from public.reports r join public.clips c on c.id=r.clip_id where not c.checked)+(select count(*) from public.reports where clip_id is null and not done),
+  'tickets',(select count(*) from public.tickets where not done),'limited',(select count(*) from public.limits where until is null or until>now()));
+end$$;
+create or replace function priv.person_row(p public.profiles) returns jsonb language sql stable security definer set search_path='' as
+$$select jsonb_build_object('id',p.id,'num',abs(p.num),'name',p.name,'username',p.username,'photo',p.photo,'bio',p.bio,'owner',p.owner,'gone',p.gone,'at',p.created_at,'seen',p.last_seen,'online',p.last_seen>now()-interval '90 seconds','limit',(select jsonb_build_object('ban',l.ban,'until',l.until,'reason',l.reason) from public.limits l where l.user_id=p.id and (l.until is null or l.until>now())))$$;
+create or replace function public.people(p_q text default null,p_tab text default 'all',p_off int default 0) returns setof jsonb language plpgsql stable security definer set search_path='' as $$
+declare q text:=lower(btrim(coalesce(p_q,''),'@ '));e text;
+begin
+ perform priv.need_boss();e:=replace(replace(replace(q,'\','\\'),'%','\%'),'_','\_');
+ return query select priv.person_row(p) from public.profiles p left join auth.users u on u.id=p.id where
+  (q='' or lower(p.name) like '%'||e||'%' or p.num::text=q or lower(p.username) like e||'%' or lower(u.email) like '%'||e||'%')
+  and case p_tab when 'new' then p.created_at>now()-interval '7 days' and not p.gone when 'on' then p.last_seen>now()-interval '90 seconds' when 'lim' then priv.limited(p.id) else true end
+  order by case when p_tab='new' then p.created_at else p.last_seen end desc limit 50 offset greatest(0,coalesce(p_off,0));
+end$$;
+create or replace function public.person(p_user uuid) returns jsonb language plpgsql stable security definer set search_path='' as $$
+declare r jsonb;
+begin
+ perform priv.need_boss();
+ select priv.person_row(p)||jsonb_build_object('email',(select email from auth.users where id=p.id),'posts',(select count(*) from public.clips where owner=p.id and nw),'vids',(select count(*) from public.clips where owner=p.id and not nw),
+  'msgs',(select count(*) from priv.authors where user_id=p.id),'reports',(select count(*) from public.reports x where x.target=p.id),'why',(select coalesce(jsonb_agg(distinct x.reason),'[]') from public.reports x where x.target=p.id),
+  'size',(select coalesce(sum(size),0) from public.clips where owner=p.id)) into r from public.profiles p where p.id=p_user;return r;
+end$$;
+create or replace function priv.logit(a text,t uuid,i text) returns void language sql security definer set search_path='' as
+$$insert into public.admin_log(act,target,name,info) values(a,t,coalesce((select coalesce(nullif(name,''),'ID '||num) from public.profiles where id=t),''),left(coalesce(i,''),300))$$;
+-- p_days: 0 cheklovni oladi, null muddatsiz
+create or replace function public.set_limit(p_user uuid,p_days int,p_ban boolean default false,p_reason text default '') returns void language plpgsql security definer set search_path='' as $$
+declare t timestamptz:=case when p_days is null then null else now()+make_interval(days=>p_days) end;
+begin
+ perform priv.need_boss();if p_days<0 or p_days>3650 or not exists(select 1 from public.profiles where id=p_user and not owner) then raise exception 'denied';end if;
+ if p_days=0 then delete from public.limits where user_id=p_user;insert into public.notices(user_id,kind) values(p_user,'unl');perform priv.logit('unlimit',p_user,'');return;end if;
+ insert into public.limits(user_id,ban,until,reason) values(p_user,coalesce(p_ban,false),t,left(coalesce(p_reason,''),300)) on conflict(user_id) do update set ban=excluded.ban,until=excluded.until,reason=excluded.reason,created_at=now();
+ insert into public.notices(user_id,kind,body,data) values(p_user,'lim',left(coalesce(p_reason,''),300),jsonb_build_object('until',t,'ban',coalesce(p_ban,false)));
+ perform priv.logit(case when p_ban then 'ban' else 'limit' end,p_user,coalesce(p_days::text,'')||'|'||coalesce(p_reason,''));
+end$$;
+create or replace function public.notify(p_text text,p_user uuid default null) returns bigint language plpgsql security definer set search_path='' as $$
+declare r bigint;
+begin
+ perform priv.need_boss();if length(btrim(coalesce(p_text,''))) not between 1 and 2000 then raise exception 'bad_input';end if;
+ insert into public.notices(user_id,body) values(p_user,btrim(p_text)) returning id into r;perform priv.logit(case when p_user is null then 'all' else 'write' end,p_user,p_text);return r;
+end$$;
+create or replace function public.tickets_of(p_done boolean default false) returns setof jsonb language plpgsql stable security definer set search_path='' as $$
+begin perform priv.need_boss();return query select jsonb_build_object('id',t.id,'kind',t.kind,'body',t.body,'reply',t.reply,'done',t.done,'at',t.created_at,'by',priv.person_row(p)) from public.tickets t join public.profiles p on p.id=t.user_id where t.done=p_done order by t.id desc limit 100;end$$;
+create or replace function public.answer(p_id bigint,p_text text default null) returns void language plpgsql security definer set search_path='' as $$
+declare t public.tickets;
+begin
+ perform priv.need_boss();update public.tickets set done=true,reply=nullif(btrim(coalesce(p_text,'')),'') where id=p_id returning * into t;if t.id is null then raise exception 'denied';end if;
+ if t.reply is not null then insert into public.notices(user_id,kind,body,data) values(t.user_id,'ans',left(t.reply,2000),jsonb_build_object('q',left(t.body,120)));end if;perform priv.logit('answer',t.user_id,coalesce(t.reply,''));
+end$$;
+create or replace function public.other_reports() returns setof jsonb language plpgsql stable security definer set search_path='' as $$
+begin perform priv.need_boss();return query select jsonb_build_object('id',r.id,'why',r.reason,'at',r.created_at,'msg',(select left(m.body,400) from public.messages m where m.id=r.msg_id),'chat',(select h.title from public.chats h where h.id=r.chat_id and h.kind<>'p'),'who',(select priv.person_row(p) from public.profiles p where p.id=r.target),'by',(select jsonb_build_object('name',p.name,'num',p.num) from public.profiles p where p.id=r.user_id))
+ from public.reports r where r.clip_id is null and not r.done order by r.id desc limit 100;end$$;
+create or replace function public.report_done(p_id bigint) returns void language plpgsql security definer set search_path='' as $$
+begin perform priv.need_boss();update public.reports set done=true where id=p_id;end$$;
+create or replace function public.log_of() returns setof jsonb language plpgsql stable security definer set search_path='' as $$
+begin perform priv.need_boss();return query select jsonb_build_object('act',l.act,'uid',l.target,'name',l.name,'info',l.info,'at',l.created_at) from public.admin_log l order by l.id desc limit 200;end$$;
 
 do $$declare f record;begin
- for f in select p.oid::regprocedure s from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='priv' and p.proname in('boss','apart','clip_ok','clip_row','clip_see') or n.nspname='public' and p.proname in('clip_room','clip_add','clip_edit','clip_del','clips_feed','clip_like','clip_comment','clip_comments_of','clip_comment_act','clip_view','clip_stats','follow','author','clip_news','clip_report','clip_reports','clip_judge') loop
+ for f in select p.oid::regprocedure s from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='priv' and p.proname in('boss','apart','clip_ok','clip_row','clip_see','bye_user','stay_gone','today','need_boss','limited','banned','guard','person_row','logit') or n.nspname='public' and p.proname in('clip_room','clip_add','clip_edit','clip_del','clips_feed','clip_like','clip_comment','clip_comments_of','clip_comment_act','clip_view','clip_stats','follow','author','clip_news','clip_report','clip_reports','clip_judge','delete_account','gone_of','my_chats','seen_now','pulse','ask','panel','people','person','set_limit','notify','tickets_of','answer','other_reports','report_done','log_of') loop
   execute format('revoke all on function %s from public,anon',f.s);execute format('grant execute on function %s to authenticated',f.s);end loop;
 end$$;
 
@@ -201,5 +344,8 @@ create policy antela_clips_w on storage.objects for insert to authenticated with
 create policy antela_clips_r on storage.objects for select to authenticated using(bucket_id='clips' and ((storage.foldername(name))[1]=(select auth.uid())::text or priv.boss()));
 create policy antela_clips_u on storage.objects for update to authenticated using(bucket_id='clips' and (storage.foldername(name))[1]=(select auth.uid())::text) with check(bucket_id='clips' and (storage.foldername(name))[1]=(select auth.uid())::text);
 create policy antela_clips_d on storage.objects for delete to authenticated using(bucket_id='clips' and ((storage.foldername(name))[1]=(select auth.uid())::text or priv.boss()));
+
+-- ichki yordamchilar: foydalanuvchi to‘g‘ridan-to‘g‘ri chaqira olmaydi
+revoke all on function priv.logit(text,uuid,text),priv.person_row(public.profiles),priv.limited(uuid),priv.banned(uuid),priv.guard(),priv.bye_user(),priv.stay_gone() from public,anon,authenticated;
 
 select 'ANTELA Clips serveri tayyor' as natija;

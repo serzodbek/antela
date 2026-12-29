@@ -35,7 +35,7 @@ jobs:
           psql "$DB" -v ON_ERROR_STOP=1 -q -c "$(cat $GITHUB_WORKSPACE/server/clips-qisqa.sql)"
           psql "$DB" -v ON_ERROR_STOP=1 -q -f $GITHUB_WORKSPACE/server/clips.sql 2>&1 | (grep -v NOTICE || true)
           mkdir t && cd t && npm init -y >/dev/null && npm i @supabase/supabase-js@2 >/dev/null
-          cp $GITHUB_WORKSPACE/server/sinov.mjs . && set -a && . ../env.txt && set +a && node sinov.mjs && cp $GITHUB_WORKSPACE/server/clips.mjs . && node clips.mjs
+          cp $GITHUB_WORKSPACE/server/sinov.mjs . && set -a && . ../env.txt && set +a && node sinov.mjs && cp $GITHUB_WORKSPACE/server/clips.mjs . && node clips.mjs && cp $GITHUB_WORKSPACE/server/admin.mjs . && node admin.mjs
       - run: |
           pip install -q playwright && playwright install --with-deps chromium >/dev/null
           mkdir -p /tmp/r && cd /tmp/r && set -a && . /tmp/s/env.txt && set +a && psql "$DB_URL" -qc "delete from auth.users; delete from public.chats; alter sequence priv.num_seq restart 51" && python3 $GITHUB_WORKSPACE/server/ikki.py; a=$?; psql "$DB_URL" -qc "delete from auth.users; delete from public.chats; alter sequence priv.num_seq restart 51"; python3 $GITHUB_WORKSPACE/server/lenta.py && [ $a = 0 ]
