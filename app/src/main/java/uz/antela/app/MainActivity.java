@@ -514,6 +514,13 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String acts() { return Note.take(MainActivity.this); }
 
+        /** Ilova sarflagan internet: yuklab olingan va yuborilgan baytlar (telefon yoqilganidan beri). */
+        @JavascriptInterface
+        public String traffic() {
+            int u = android.os.Process.myUid();
+            return android.net.TrafficStats.getUidRxBytes(u) + "," + android.net.TrafficStats.getUidTxBytes(u);
+        }
+
         @JavascriptInterface
         public String ver() {
             try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (PackageManager.NameNotFoundException e) { return ""; }
@@ -671,6 +678,24 @@ public class MainActivity extends Activity {
                 } else if (on) {
                     getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
                 } else getWindow().getDecorView().setSystemUiVisibility(0);
+            });
+        }
+
+        /** Tepa va past chiziqlar har xil rangda: profil sahifasi uchun. */
+        @JavascriptInterface
+        public void theme2(boolean topDark, int top, boolean botDark, int bot) {
+            runOnUiThread(() -> {
+                int t = 0xFF000000 | top, b = 0xFF000000 | bot;
+                root.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, new int[]{t, t, b, b}));
+                if (Build.VERSION.SDK_INT >= 30) {
+                    WindowInsetsController c = getWindow().getInsetsController();
+                    int s = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS, n = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                    if (c != null) c.setSystemBarsAppearance((topDark ? 0 : s) | (botDark ? 0 : n), s | n);
+                } else {
+                    getWindow().setStatusBarColor(t);
+                    getWindow().setNavigationBarColor(b);
+                    getWindow().getDecorView().setSystemUiVisibility((topDark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR) | (botDark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR));
+                }
             });
         }
 

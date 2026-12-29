@@ -6,10 +6,13 @@ adb shell mkdir -p /sdcard/Pictures /sdcard/Movies /sdcard/Music /sdcard/Downloa
 adb push sinov.jpg /sdcard/Pictures/ && adb push sinov.mp4 /sdcard/Movies/ && adb push sinov.webm /sdcard/Movies/ && adb push sinov.mp3 /sdcard/Music/
 for f in Pictures/sinov.jpg Movies/sinov.mp4 Movies/sinov.webm Music/sinov.mp3; do adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/$f || true; done
 adb logcat -c
-python3 - <<'PY'
+timeout 1500 python3 -u - <<'PY'
 import subprocess as sp,time,re,xml.dom.minidom as M
-sh=lambda *a:sp.run(['adb','shell',*a],capture_output=True,text=True).stdout
-def shot(n):open(n+'.png','wb').write(sp.run(['adb','exec-out','screencap','-p'],capture_output=True).stdout)
+def ad(*a,t=0):
+    try:return sp.run(['adb',*a],capture_output=True,text=not t,timeout=60).stdout
+    except sp.TimeoutExpired:print('OSILDI',a[:4]);return b'' if t else ''
+sh=lambda *a:ad('shell',*a)
+def shot(n):open(n+'.png','wb').write(ad('exec-out','screencap','-p',t=1))
 def nodes():
     for _ in range(4):
         sh('uiautomator','dump','/sdcard/u.xml');x=sh('cat','/sdcard/u.xml')
@@ -18,6 +21,7 @@ def nodes():
     return []
 def tap(t,exact=True,last=False,wait=2):
     L=[n for n in nodes() if any((v==t if exact else t in v) for v in (n.getAttribute('text'),n.getAttribute('content-desc')))]
+    if not L and t!='Wait' and any(n.getAttribute('text')=='Wait' for n in nodes()):tap('Wait',wait=3);return tap(t,exact,last,wait)
     if not L and not getattr(tap,'q',0):
         tap.q=1;time.sleep(4)
         try:return tap(t,exact,last,wait)
@@ -97,7 +101,11 @@ if V:
     tap('Post',wait=2);sh('input','text','Sinovvideo');time.sleep(2);shot('V7-nom');tap('Post',wait=1);shot('V8-tayyorlanmoqda');time.sleep(20);shot('V9-tayyor');print('ZIP',sp.run('adb logcat -d -s ANTELA-zip | tail -4',shell=True,capture_output=True,text=True).stdout)
     sh('am','force-stop','uz.antela.app');time.sleep(2);sh('am','start','-W','-n','uz.antela.app/.MainActivity','--ez','sinov','true');time.sleep(15);tap('Video',wait=4);tap('Long',wait=5);shot('W1-qayta');sh('input','tap','160','150');time.sleep(4);shot('W2-ijro');sh('input','keyevent','BACK');time.sleep(2)
 tap('Chats',last=True,wait=3);tap('News',wait=4);shot('N1-mavzular');tap('Nature',wait=1);tap('Food',wait=1);tap('Music',wait=1);tap('Done (3)',wait=5);shot('N2-news');tap('Write a post',wait=3);sh('input','text','Birinchi%spostim');time.sleep(1);shot('N3-yozish');tap('Post',wait=4);shot('N4-joylandi');sh('input','swipe','160','420','160','120','300');time.sleep(3);shot('N5-pastda');sh('input','keyevent','BACK');time.sleep(2);shot('N6-orqaga')
+tap('News',wait=3)
+tap('Write a post',wait=3);tap('Emoji',wait=9);shot('X1-emoji');tap('Normal',wait=3);shot('X2-oddiy');sh('input','keyevent','BACK');time.sleep(2)
+tap('Profile',wait=9);shot('X3-profil');tap('Menu',wait=3);shot('X4-menyu');tap('Profile color',exact=False,wait=4);shot('X5-rang');sh('input','keyevent','BACK');time.sleep(2);shot('X6-orqaga')
+tap('Settings',wait=3);shot('X7-sozlama');tap('Data and storage',exact=False,wait=4);shot('X8-internet');sh('input','keyevent','BACK');time.sleep(2);tap('Power saving',exact=False,wait=4);shot('X9-quvvat');sh('input','keyevent','BACK');time.sleep(2);tap('My work',exact=False,wait=3);shot('Y1-ijod')
 PY
-adb logcat -d | grep -iE "chromium|AndroidRuntime|antela" > logcat.txt || true
+timeout 60 adb logcat -d | grep -iE "chromium|AndroidRuntime|antela" > logcat.txt || true
 if grep -q "FATAL EXCEPTION" logcat.txt; then grep -A 20 "FATAL EXCEPTION" logcat.txt; exit 1; fi
-adb shell pidof uz.antela.app
+timeout 30 adb shell pidof uz.antela.app
