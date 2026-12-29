@@ -76,7 +76,7 @@ with P() as p:
     # shikoyat egasiga boradi
     B.ev("(svRp(RCL.find(c=>c.lv),'Haqorat'),1)");B.W(900);T('shikoyat Aliga keldi',a.till("(nwT9z=0,svNw(),S.crp===1)",9000),a.ev("S.crp"));a.ev("(nwP(),1)");a.W(300);a.g.click('[data-rps]');a.W(400);a.sh('shikoyatlar');a.g.click('[data-r2]');a.W(900);T('hal bo‘ldi',a.ev("S.crp")==0)
     # News: matn, rasm, izoh, layk, kuzatish, mavzu, tahrir, o‘chirish
-    for q in (a,B):q.cl();q.ev("(S.nwt=['tabiat','kitob','kino'],save(),S.page='chat',nwGo(1),1)");q.W(500)
+    for q in (a,B):q.cl();q.ev("(location.hash='chatlar',1)");q.W(400);q.ev("(S.nwt=['tabiat','kitob','kino'],save(),S.page='chat',nwGo(1),1)");q.W(500)
     a.g.click('#npw');a.W(500);a.g.fill('#nyt2','Bugun ishga piyoda bordim, juda yaxshi ekan');a.g.click('.nyok');T('post serverga ketdi',a.till("NP.length===1&&!!NP[0].sid",15000),a.ev("JSON.stringify(NP)")[:300]);a.sh('news joylandi')
     B.ev("(NQ[''].at=0,1)");T('Validada post',B.till("(NQ['']&&(NQ[''].at=0),RNP.length===1)",15000));B.W(600);B.sh('news lenta');T('ko‘rinadi',B.g.locator('#nws .nyt',has_text='piyoda').count()==1)
     r9=B.ev("RNP[0].id");B.g.locator(f'#nws [data-nl="{r9}"]').click();B.g.locator(f'#nws [data-nc="{r9}"]').click();B.W(800);B.g.fill('#nyin','Men ham sinab ko‘raman');B.g.click('#nyfm button');T('izoh ketdi',B.till("RNP[0].cm.some(x=>x.rid)",9000));B.sh('news izoh')
