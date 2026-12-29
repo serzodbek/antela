@@ -23,3 +23,8 @@ jobs:
           echo "JADVAL: $(curl -s -w ' [%{http_code}]' "$U/rest/v1/clips?select=id&limit=1" -H "apikey: $K" | cut -c1-160)"
           for b in clips yoqbaket; do echo "BAKET $b: $(curl -s -w ' [%{http_code}]' $U/storage/v1/object/public/$b/x.mp4 | cut -c1-160)"; done
           echo "TUS: $(curl -s -o /dev/null -w '%{http_code}' -X OPTIONS $U/storage/v1/upload/resumable -H 'Origin: https://appassets.androidplatform.net' -H 'Access-Control-Request-Method: PATCH')"
+      - run: |
+          U=https://pzanvwdxufezupzhsuaz.supabase.co; K=sb_publishable_FnZDJiFbuelWJ5lktxfjWQ_WRFrePGU
+          for c in vis com shown_at yoq_ustun; do echo "YANGI ustun $c: $(curl -s -w ' [%{http_code}]' "$U/rest/v1/clips?select=$c&limit=1" -H "apikey: $K" | cut -c1-200)"; done
+          for f in clip_add clip_edit; do for a in '{"p_vis":"all","p_com":true,"p_at":null}' '{"p_yoq":1}'; do echo "YANGI $f $a: $(curl -s -w ' [%{http_code}]' -X POST $U/rest/v1/rpc/$f -H "apikey: $K" -H 'Content-Type: application/json' -d "$a" | cut -c1-420)"; done; done
+# 1798553029
