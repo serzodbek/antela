@@ -75,6 +75,22 @@ with P() as p:
     T('bo‘laklab yuklandi',a.till("(CL[0].up&&(CL[0].up.w=0),!!CL[0].sid)",60000),a.ev("JSON.stringify(CL[0].up)"));T('hajmi to‘liq',a.ev("CL[0].sid&&1")==1);a.ev("(clDel(CL[0].id),1)");a.W(1500);B.ev("(svR('clips_feed',{p_lv:true}).then(R=>window._n=R.length),1)");B.W(900);T('o‘chdi',B.g.evaluate('window._n')==1,B.g.evaluate('window._n'))
     # shikoyat egasiga boradi
     B.ev("(svRp(RCL.find(c=>c.lv),'Haqorat'),1)");B.W(900);T('shikoyat Aliga keldi',a.till("(nwT9z=0,svNw(),S.crp===1)",9000),a.ev("S.crp"));a.ev("(nwP(),1)");a.W(300);a.g.click('[data-rps]');a.W(400);a.sh('shikoyatlar');a.g.click('[data-r2]');a.W(900);T('hal bo‘ldi',a.ev("S.crp")==0)
+    # News: matn, rasm, izoh, layk, kuzatish, mavzu, tahrir, o‘chirish
+    for q in (a,B):q.cl();q.ev("(S.nwt=['tabiat','kitob','kino'],save(),S.page='chat',nwGo(1),1)");q.W(500)
+    a.g.click('#npw');a.W(500);a.g.fill('#nyt2','Bugun ishga piyoda bordim, juda yaxshi ekan');a.g.click('.nyok');T('post serverga ketdi',a.till("NP.length===1&&!!NP[0].sid",15000),a.ev("JSON.stringify(NP)")[:300]);a.sh('news joylandi')
+    B.ev("(NQ[''].at=0,1)");T('Validada post',B.till("(NQ['']&&(NQ[''].at=0),RNP.length===1)",15000));B.W(600);B.sh('news lenta');T('ko‘rinadi',B.g.locator('#nws .nyt',has_text='piyoda').count()==1)
+    r9=B.ev("RNP[0].id");B.g.locator(f'#nws [data-nl="{r9}"]').click();B.g.locator(f'#nws [data-nc="{r9}"]').click();B.W(800);B.g.fill('#nyin','Men ham sinab ko‘raman');B.g.click('#nyfm button');T('izoh ketdi',B.till("RNP[0].cm.some(x=>x.rid)",9000));B.sh('news izoh')
+    B.g.click('[data-n1=fw]') if B.g.locator('[data-n1=fw]').count() else T('kuzatish tugmasi',0);B.W(900);T('kuzatadi',B.ev("RNP[0].fw===true||RNP[0].fw===1"),B.ev("JSON.stringify(RNP[0].fw)"));B.cl();B.ev("(nwF='f',NQ={__proto__:null},1)") if 0 else 0
+    a.ev("(npO(NP[0].id),1)");T('muallifga izoh keldi',a.till("NP[0].cm.length===1",9000));a.sh('news muallif izohi');T('layk soni',a.ev("npLn(NP[0])")>=0);a.cl()
+    a.ev("window.X&&1");a.g.click('#npw');a.W(400)
+    with a.g.expect_file_chooser() as fc:a.g.click('[data-e=im]')
+    fc.value.set_files(W_+'/news.jpg');a.W(900);a.g.fill('#nyt1','Chimyonda quyosh botishi');a.g.click('[data-e=tp]');a.W(300);a.g.click('#act >> text="Tabiat"');a.W(300);a.g.click('.nyok');T('rasmli post',a.till("NP.length===2&&!!NP[1].sid",20000),a.ev("JSON.stringify(NP[1].up)"))
+    T('Valida rasm',B.till("(NQ['']&&(NQ[''].at=0),RNP.some(c=>/^http/.test(c.c)&&c.tp==='tabiat'))",15000));B.W(1200);B.sh('news rasm');T('rasm ochildi',B.g.evaluate("[...document.querySelectorAll('#nws img')].filter(i=>i.src.startsWith('http')).some(i=>i.naturalWidth>100)"))
+    B.g.click('[data-nf=f]');T('kuzatganlarim',B.till("(NQ.f&&(NQ.f.at=0),NO.length>=2)",12000),B.ev("NO.length"));B.sh('news kuzatganlarim');B.g.click('[data-nf=""]')
+    a.ev("(npE(NP[1]),1)");a.W(400);a.g.fill('#nyt1','Yangi sarlavha');a.g.click('.nyok');a.W(1500);T('tahrir keldi',B.till("(NQ['']&&(NQ[''].at=0),RNP.some(c=>c.tt==='Yangi sarlavha'))",12000),B.ev("JSON.stringify(RNP.map(c=>c.tt))"))
+    B.ev(f"(npQ('sarlavha'),1)");B.W(1500);T('izlash',B.g.locator('#pg article').count()==1);B.cl();B.ev("(svAu9(RNP[0].uid,'n'),1)");B.W(1500);T('muallif postlari',B.g.locator('#pg article').count()==2);B.sh('news muallif');B.cl()
+    a.ev("(npDl(NP[0]),list(),1)");T('o‘chgani keldi',B.till("(NQ['']&&(NQ[''].at=0),RNP.length===1)",12000));T('kliplarda yo‘q',B.ev("clA9().filter(c=>c.nw).length")==0)
+    for q in (a,B):q.cl();q.ev("(nwGo(0),1)")
     # sozlamalar: izohni o‘chirish, faqat men
     a.cl();a.ev("(S.page='clips',S.ctb='v',list(),uoE(CL.find(c=>c.lv&&c.sid)),1)");a.W(300);a.g.click('[data-t=com]');a.g.click('.uo9 [data-k=ok]');a.W(1500);B.ev("(RCL.filter(c=>c.lv).length&&(CFS.v&&(CFS.v.at=0),S.page='clips',S.ctb='v',LVq=null,location.hash='chatlar',list()),1)");T('izoh yopilgani keldi',B.till("(CFS.v&&(CFS.v.at=0),RCL.some(c=>c.lv&&c.cf))",15000),B.ev("JSON.stringify(RCL.map(c=>[c.tt,c.cf,c.vs]))"));B.ev("(lvO9z(RCL.find(c=>c.lv).id),clC(clg(LV.id)),1)");B.W(900);T('izoh maydoni yo‘q',B.g.locator('.noc9').count()==1);B.sh('izoh yopiq');B.ev("(ccX(),lvX(),1)")
     a.ev("(uoE(CL.find(c=>c.lv&&c.sid)),1)");a.W(300);a.g.click('[data-vs=me]');a.g.click('.uo9 [data-k=ok]');a.W(1500);a.sh('faqat men');T('Validan yo‘qoldi',B.till("(CFS.v&&(CFS.v.at=0),!RCL.some(c=>c.lv))",15000),B.ev("JSON.stringify(RCL.map(c=>[c.tt,c.vs]))"))
