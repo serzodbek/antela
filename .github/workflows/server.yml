@@ -32,7 +32,7 @@ jobs:
           cd /tmp/s && DB=$(grep ^DB_URL env.txt | cut -d'"' -f2)
           psql "$DB" -v ON_ERROR_STOP=1 -c "$(cat $GITHUB_WORKSPACE/server/qisqa.sql)"
           psql "$DB" -v ON_ERROR_STOP=1 -q -f $GITHUB_WORKSPACE/server/antela.sql 2>/dev/null
-          psql "$DB" -v ON_ERROR_STOP=1 -c "$(cat $GITHUB_WORKSPACE/server/clips-qisqa.sql)"
+          psql "$DB" -v ON_ERROR_STOP=1 -q -c "$(cat $GITHUB_WORKSPACE/server/clips-qisqa.sql)" && psql "$DB" -v ON_ERROR_STOP=1 -q -f $GITHUB_WORKSPACE/server/clips.sql
           psql "$DB" -v ON_ERROR_STOP=1 -q -f $GITHUB_WORKSPACE/server/clips.sql 2>/dev/null
           mkdir t && cd t && npm init -y >/dev/null && npm i @supabase/supabase-js@2 >/dev/null
           cp $GITHUB_WORKSPACE/server/sinov.mjs . && set -a && . ../env.txt && set +a && node sinov.mjs && cp $GITHUB_WORKSPACE/server/clips.mjs . && node clips.mjs
