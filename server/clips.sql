@@ -93,6 +93,7 @@ begin
  select owner into o from public.clips where id=p_id;if o is null then return '{}';end if;
  if o<>auth.uid() and not priv.boss() then raise exception 'denied';end if;
  select coalesce(array_agg(name),'{}') into f from storage.objects where bucket_id='clips' and name like o::text||'/'||p_id::text||'/%';
+ if o<>auth.uid() then perform priv.logit('hide',o,(select coalesce(nullif(title,''),body) from public.clips where id=p_id));end if;
  delete from public.clips where id=p_id;return f;
 end$$;
 
