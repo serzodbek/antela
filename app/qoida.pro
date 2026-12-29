@@ -1,0 +1,4 @@
+-keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }
+-keep class uz.antela.app.** { *; }
+-dontwarn com.google.**
+-dontwarn org.checkerframework.**

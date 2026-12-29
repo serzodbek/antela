@@ -55,6 +55,7 @@ public class MainActivity extends Activity {
     private static final String START = "https://" + HOST + "/index.html";
     private static final int PICK = 1, ASK_WEB = 2, ASK_SHOT = 3, ASK_GEO = 4, ASK_NOTE = 5, ASK_GAL = 6, MIN_WEBVIEW = 123;
     private static final int SAY = 77;
+    private Zip zip;
 
     private FrameLayout root;
     private WebView web;
@@ -85,6 +86,7 @@ public class MainActivity extends Activity {
         if (state0(state)) take(getIntent());
         now = new java.lang.ref.WeakReference<>(this);
         ear = new Ear(this, k -> { if (k != 1) earAt = -1; js("window.anEar&&anEar(" + k + ")"); });
+        if (zip == null) zip = new Zip(getApplicationContext(), (i, k, v) -> js("window.anZip&&anZip(" + JSONObject.quote(i) + "," + JSONObject.quote(k) + "," + JSONObject.quote(v) + ")"));
         root = new FrameLayout(this);
         setContentView(root);
         if (Build.VERSION.SDK_INT >= 30) {
@@ -240,6 +242,7 @@ public class MainActivity extends Activity {
             else if (data.getData() != null) l.add(data.getData());
         }
         if (l.isEmpty()) { answer(null); return; }
+        zip.picked(l);
         final ValueCallback<Uri[]> cb = picked;
         picked = null;
         shot = null;
@@ -312,6 +315,11 @@ public class MainActivity extends Activity {
             if (!HOST.equals(u.getHost())) return null;
             String p = u.getPath() == null || u.getPath().length() < 2 ? "index.html" : u.getPath().substring(1);
             try {
+                if (p.startsWith("_z/")) {
+                    java.io.File f = zip.out(p.substring(3));
+                    if (f == null || !f.isFile()) throw new IOException();
+                    return new WebResourceResponse("video/mp4", null, 200, "OK", java.util.Collections.singletonMap("Content-Length", String.valueOf(f.length())), new java.io.FileInputStream(f));
+                }
                 if (p.startsWith("_g/")) return Gallery.open(MainActivity.this, p);
                 if (p.startsWith("_s/")) {
                     Uri g;
@@ -622,6 +630,22 @@ public class MainActivity extends Activity {
                 try { startActivity(ch); } catch (Exception e) { }
             });
         }
+
+        /** Videoni kichraytirish. Avval manba beriladi: tanlangan faylning o‘zi yoki bo‘laklab. */
+        @JavascriptInterface
+        public boolean zipFrom(String id, String name, double size) { return zip.from(id, name, (long) size); }
+
+        @JavascriptInterface
+        public boolean zipPut(String id, String b64, boolean first) { return zip.put(id, b64, first); }
+
+        @JavascriptInterface
+        public void zipGo(String id, int side, int bits, double from, double to, boolean mute) { zip.go(id, side, bits, (long) from, (long) to, mute); }
+
+        @JavascriptInterface
+        public void zipStop() { zip.stop(); }
+
+        @JavascriptInterface
+        public void zipDone(String id) { zip.done(id); }
 
         /** Ovoz bilan qidirish: telefonning o‘z oynasi ochiladi. */
         @JavascriptInterface
