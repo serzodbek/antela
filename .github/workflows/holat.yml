@@ -25,6 +25,13 @@ jobs:
           echo "TUS: $(curl -s -o /dev/null -w '%{http_code}' -X OPTIONS $U/storage/v1/upload/resumable -H 'Origin: https://appassets.androidplatform.net' -H 'Access-Control-Request-Method: PATCH')"
       - run: |
           U=https://pzanvwdxufezupzhsuaz.supabase.co; K=sb_publishable_FnZDJiFbuelWJ5lktxfjWQ_WRFrePGU
-          for c in vis com shown_at yoq_ustun; do echo "YANGI ustun $c: $(curl -s -w ' [%{http_code}]' "$U/rest/v1/clips?select=$c&limit=1" -H "apikey: $K" | cut -c1-200)"; done
+          for c in vis com shown_at nw yoq_ustun; do echo "YANGI ustun $c: $(curl -s -w ' [%{http_code}]' "$U/rest/v1/clips?select=$c&limit=1" -H "apikey: $K" | cut -c1-200)"; done
           for f in clip_add clip_edit; do for a in '{"p_vis":"all","p_com":true,"p_at":null}' '{"p_yoq":1}'; do echo "YANGI $f $a: $(curl -s -w ' [%{http_code}]' -X POST $U/rest/v1/rpc/$f -H "apikey: $K" -H 'Content-Type: application/json' -d "$a" | cut -c1-420)"; done; done
 # 1798553029
+      - run: |
+          U=https://pzanvwdxufezupzhsuaz.supabase.co; K=sb_publishable_FnZDJiFbuelWJ5lktxfjWQ_WRFrePGU
+          q(){ echo "NEWS $1 $2: $(curl -s -w ' [%{http_code}]' -X POST $U/rest/v1/rpc/$1 -H "apikey: $K" -H 'Content-Type: application/json' -d "$2" | cut -c1-260)"; }
+          q clips_feed '{"p_nw":true,"p_tp":["kitob"]}'
+          q clips_feed '{"p_yoq":true}'
+          q clip_add '{"p_id":"00000000-0000-0000-0000-000000000000","p_lv":false,"p_title":"","p_body":"","p_data":{},"p_video":null,"p_cover":null,"p_dur":0,"p_nw":true}'
+# 1798562948
