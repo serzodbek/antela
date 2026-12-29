@@ -47,8 +47,15 @@ $$select exists(select 1 from public.profiles where id=(select auth.uid()) and o
 create or replace function priv.apart(u uuid) returns boolean language sql stable security definer set search_path='' as
 $$select exists(select 1 from public.blocks b where b.owner=u and b.user_id=(select auth.uid()) or b.owner=(select auth.uid()) and b.user_id=u)$$;
 -- egasi hammasini; boshqalar vaqti kelgan va o‘ziga ochilganini; ANTELA egasi shaxsiylarini ko‘rmaydi
+-- tanish: p_o p_v bilan yozishgan (unga o‘zi yozgan) yoki kontaktiga qo‘shgan. Kuzatish yo‘q, o‘rnida shu ishlaydi
+create or replace function priv.friend(p_o uuid,p_v uuid) returns boolean language sql stable security definer set search_path='' as
+$$select exists(select 1 from public.contacts k where k.owner=p_o and k.user_id=p_v) or exists(select 1 from public.chats h join public.messages m on m.chat_id=h.id where h.pair=least(p_o::text,p_v::text)||':'||greatest(p_o::text,p_v::text) and m.sender=p_o)$$;
+alter table public.profiles add column if not exists gone boolean not null default false;
+alter table public.profiles add column if not exists look jsonb not null default '{}';
+create or replace function priv.look_of(p public.profiles) returns jsonb language sql stable security definer set search_path='' as
+$$select case when p.id=auth.uid() or coalesce(p.privacy->>'bday','all')='all' or p.privacy->>'bday'='contacts' and priv.friend(p.id,auth.uid()) then p.look else p.look-'bd' end$$;
 create or replace function priv.clip_see(x public.clips) returns boolean language sql stable security definer set search_path='' as
-$$select x.owner=(select auth.uid()) or x.vis<>'me' and x.shown_at<=now() and (priv.boss() or not x.hidden and not priv.apart(x.owner) and not exists(select 1 from public.limits l where l.user_id=x.owner and l.ban and (l.until is null or l.until>now())) and (x.vis in('all','link') or exists(select 1 from public.follows f where f.user_id=(select auth.uid()) and f.target=x.owner)))$$;
+$$select x.owner=(select auth.uid()) or x.vis<>'me' and x.shown_at<=now() and (priv.boss() or not x.hidden and not priv.apart(x.owner) and not exists(select 1 from public.limits l where l.user_id=x.owner and l.ban and (l.until is null or l.until>now())) and (x.vis in('all','link') or priv.friend(x.owner,(select auth.uid()))))$$;
 create or replace function priv.clip_ok(c uuid) returns boolean language sql stable security definer set search_path='' as
 $$select exists(select 1 from public.clips x where x.id=c and priv.clip_see(x))$$;
 create or replace function priv.clip_row(c public.clips) returns jsonb language sql stable security definer set search_path='' as
@@ -103,7 +110,7 @@ begin
  if auth.uid() is null or length(q)>64 or length(a)>64 or cardinality(p_ids)>100 or cardinality(p_tp)>20 then return;end if;
  q:=replace(replace(replace(q,'\','\\'),'%','\%'),'_','\_');a:=replace(replace(replace(coalesce(nullif(a,''),lower(btrim(coalesce(p_q,''),'# '))),'\','\\'),'%','\%'),'_','\_');
  return query select priv.clip_row(c) from public.clips c where (p_ids is not null or c.nw=coalesce(p_nw,false)) and (p_tp is null or c.data->>'tp'=any(p_tp)) and (p_lv is null or c.lv=p_lv) and (p_before is null or c.shown_at<p_before) and (p_user is null or c.owner=p_user) and (p_ids is null or c.id=any(p_ids))
-  and (not coalesce(p_follow,false) or exists(select 1 from public.follows f where f.user_id=auth.uid() and f.target=c.owner))
+  and (not coalesce(p_follow,false) or priv.friend(auth.uid(),c.owner) or exists(select 1 from public.members m where m.user_id=auth.uid() and m.role in('owner','admin','member') and m.chat_id=priv.uid_of(c.data->>'hs')))
   and priv.clip_see(c) and (c.owner=auth.uid() or not c.hidden and not priv.apart(c.owner)) and (c.vis<>'link' or p_ids is not null or c.owner=auth.uid())
   and (q='' or lower(c.title||' '||c.body) like '%'||q||'%' or lower(c.title||' '||c.body) like '%'||a||'%' or exists(select 1 from public.profiles p where p.id=c.owner and (lower(p.name) like '%'||q||'%' or lower(p.name) like '%'||a||'%')))
   order by case when q<>'' then case when lower(c.title) like q||'%' or lower(c.title) like a||'%' then 0 when lower(c.title) like '%'||q||'%' or lower(c.title) like '%'||a||'%' then 1 else 2 end else 0 end,c.shown_at desc limit n;
@@ -158,22 +165,29 @@ end$$;
 create or replace function public.clip_stats(p_id uuid) returns jsonb language sql stable security definer set search_path='' as
 $$select coalesce(jsonb_agg(jsonb_build_object('n',v.n,'m',v.ratio,'s',v.secs)),'[]') from (select v.* from public.clip_views v join public.clips c on c.id=v.clip_id where c.id=p_id and c.owner=auth.uid() order by v.created_at desc limit 2000) v$$;
 
-create or replace function public.follow(p_user uuid,p_on boolean) returns void language plpgsql security definer set search_path='' as $$
+create or replace function priv.today() returns date language sql stable set search_path='' as $$select (now() at time zone 'Asia/Tashkent')::date$$;
+drop function if exists public.follow(uuid,boolean);
+create or replace function public.set_look(p_look jsonb) returns void language plpgsql security definer set search_path='' as $$
 begin
- if auth.uid() is null or p_user=auth.uid() or not exists(select 1 from public.profiles where id=p_user) or p_on and priv.apart(p_user) then raise exception 'denied';end if;
- if p_on then if (select count(*) from public.follows where user_id=auth.uid())>=2000 then raise exception 'too_many';end if;insert into public.follows(user_id,target) values(auth.uid(),p_user) on conflict do nothing;
- else delete from public.follows where user_id=auth.uid() and target=p_user;end if;
+ if auth.uid() is null or jsonb_typeof(p_look)<>'object' or pg_column_size(p_look)>1500 or (p_look->'mz'->>'p') is not null and split_part(p_look->'mz'->>'p','/',1)<>auth.uid()::text then raise exception 'bad_input';end if;
+ update public.profiles set look=p_look where id=auth.uid();
 end$$;
+-- o‘z postlari va videolari hisobi: 14 kunlik ko‘rishlar, layk va izohlar
+create or replace function public.my_stats() returns jsonb language sql stable security definer set search_path='' as
+$$select jsonb_build_object('days',(select jsonb_agg(jsonb_build_object('d',d::date,'n',(select count(*) from public.clip_views v join public.clips c on c.id=v.clip_id where c.owner=auth.uid() and v.user_id<>auth.uid() and v.created_at>=(d at time zone 'Asia/Tashkent') and v.created_at<((d+interval '1 day') at time zone 'Asia/Tashkent'))) order by d) from generate_series(priv.today()-13,priv.today(),interval '1 day') d),
+ 'likes',(select count(*) from public.clip_likes l join public.clips c on c.id=l.clip_id where c.owner=auth.uid() and l.user_id<>auth.uid()),
+ 'coms',(select count(*) from public.clip_comments m join public.clips c on c.id=m.clip_id where c.owner=auth.uid() and m.user_id<>auth.uid()),
+ 'views',(select count(*) from public.clip_views v join public.clips c on c.id=v.clip_id where c.owner=auth.uid() and v.user_id<>auth.uid())) where auth.uid() is not null$$;
 create or replace function public.author(p_user uuid) returns jsonb language sql stable security definer set search_path='' as
-$$select jsonb_build_object('id',p.id,'num',p.num,'name',p.name,'username',p.username,'photo',p.photo,'bio',p.bio,'owner',p.owner,'followers',(select count(*) from public.follows f where f.target=p.id),'following',exists(select 1 from public.follows f where f.target=p.id and f.user_id=auth.uid()),
+$$select jsonb_build_object('id',p.id,'num',p.num,'name',p.name,'username',p.username,'photo',p.photo,'bio',p.bio,'owner',p.owner,'gone',p.gone,'look',priv.look_of(p),'likes',(select count(*) from public.clip_likes l join public.clips c on c.id=l.clip_id where c.owner=p.id and c.vis='all' and not c.hidden),
  'videos',(select count(*) from public.clips c where c.owner=p.id and not c.nw and c.lv and not c.hidden and c.vis<>'link' and priv.clip_see(c)),'shorts',(select count(*) from public.clips c where c.owner=p.id and not c.nw and not c.lv and not c.hidden and c.vis<>'link' and priv.clip_see(c)),'posts',(select count(*) from public.clips c where c.owner=p.id and c.nw and not c.hidden and c.vis<>'link' and priv.clip_see(c))) from public.profiles p where p.id=p_user and auth.uid() is not null and not priv.apart(p.id)$$;
 -- yangiliklar: kuzatilganlarning videolari, videolarimga izoh va layklar
 create or replace function public.clip_news(p_since timestamptz) returns jsonb language sql stable security definer set search_path='' as
 $$select jsonb_build_object('now',now(),
- 'vids',coalesce((select jsonb_agg(x) from (select priv.clip_row(c) x from public.clips c join public.follows f on f.target=c.owner and f.user_id=auth.uid() where c.shown_at>p_since and c.shown_at>f.created_at and not c.hidden and c.vis in('all','fol') and priv.clip_see(c) order by c.shown_at desc limit 20) q),'[]'),
+ 'vids',coalesce((select jsonb_agg(x) from (select priv.clip_row(c) x from public.clips c where c.shown_at>p_since and c.owner<>auth.uid() and priv.friend(auth.uid(),c.owner) and not c.hidden and c.vis in('all','fol') and priv.clip_see(c) order by c.shown_at desc limit 20) q),'[]'),
  'coms',coalesce((select jsonb_agg(x) from (select jsonb_build_object('clip',c.id,'nw',c.nw,'title',coalesce(nullif(c.title,''),case when c.nw then left(c.body,80) else '' end),'body',m.body,'at',m.created_at,'name',p.name,'photo',p.photo,'uid',p.id,'cid',m.id) x from public.clip_comments m join public.clips c on c.id=m.clip_id and c.owner=auth.uid() join public.profiles p on p.id=m.user_id where m.created_at>p_since and m.user_id<>auth.uid() order by m.id desc limit 30) q),'[]'),
  'likes',coalesce((select jsonb_agg(x) from (select jsonb_build_object('clip',c.id,'nw',c.nw,'title',coalesce(nullif(c.title,''),case when c.nw then left(c.body,80) else '' end),'at',l.created_at,'name',p.name,'photo',p.photo,'uid',p.id) x from public.clip_likes l join public.clips c on c.id=l.clip_id and c.owner=auth.uid() join public.profiles p on p.id=l.user_id where l.created_at>p_since and l.user_id<>auth.uid() order by l.created_at desc limit 30) q),'[]'),
- 'fols',coalesce((select jsonb_agg(x) from (select jsonb_build_object('at',f.created_at,'name',p.name,'photo',p.photo,'uid',p.id) x from public.follows f join public.profiles p on p.id=f.user_id where f.target=auth.uid() and f.created_at>p_since order by f.created_at desc limit 30) q),'[]')) where auth.uid() is not null$$;
+ 'fols','[]'::jsonb) where auth.uid() is not null$$;
 
 -- shikoyat: 5 xil odam shikoyat qilsa, egasi tekshirguncha yashirinadi
 create or replace function public.clip_report(p_id uuid,p_reason text) returns void language plpgsql security definer set search_path='' as $$
@@ -199,7 +213,7 @@ begin
   select user_id into u from public.members where chat_id=h.id and role in('admin','member') order by role,joined_at limit 1;
   if u is null then update public.chats set deleted=true where id=h.id;else update public.members set role='member' where chat_id=h.id and user_id=old.id;update public.members set role='owner',rights='{}' where chat_id=h.id and user_id=u;update public.chats set owner=u where id=h.id;end if;
  end loop;
- update public.profiles set name='',username=null,bio='',photo=null,privacy='{}',num=-abs(num),gone=true where id=old.id;return old;
+ update public.profiles set name='',username=null,bio='',photo=null,look='{}',privacy='{}',num=-abs(num),gone=true where id=old.id;return old;
 end$$;
 drop trigger if exists antela_bye_user on auth.users;
 create trigger antela_bye_user after delete on auth.users for each row execute function priv.bye_user();
@@ -215,7 +229,7 @@ create or replace function public.gone_of(p_ids uuid[]) returns uuid[] language 
 $$select coalesce(array_agg(x),'{}') from unnest(p_ids[1:200]) x where auth.uid() is not null and not exists(select 1 from public.profiles p where p.id=x and not p.gone)$$;
 create or replace function public.my_chats() returns table(chat jsonb,me jsonb,peer jsonb,last jsonb,unread bigint) language sql stable security definer set search_path='' as $$
  select to_jsonb(h),jsonb_build_object('role',m.role,'rights',m.rights,'last_read',m.last_read,'joined_at',m.joined_at),
-  (select jsonb_build_object('id',p.id,'num',p.num,'name',p.name,'username',p.username,'photo',p.photo,'bio',p.bio,'owner',p.owner,'gone',p.gone,'last_read',o.last_read) from public.members o join public.profiles p on p.id=o.user_id where h.kind='p' and o.chat_id=h.id and o.user_id<>m.user_id limit 1),
+  (select jsonb_build_object('id',p.id,'num',p.num,'name',p.name,'username',p.username,'photo',p.photo,'bio',p.bio,'owner',p.owner,'gone',p.gone,'look',priv.look_of(p),'last_read',o.last_read) from public.members o join public.profiles p on p.id=o.user_id where h.kind='p' and o.chat_id=h.id and o.user_id<>m.user_id limit 1),
   (select to_jsonb(x) from public.messages x where x.chat_id=h.id and not x.deleted and priv.sees_msg(h.id,x.created_at) order by x.id desc limit 1),
   (select count(*) from (select 1 from public.messages x where x.chat_id=h.id and x.id>m.last_read and not x.deleted and not x.data?'sv' and x.sender is distinct from m.user_id and priv.sees_msg(h.id,x.created_at) limit 1000) q)
  from public.members m join public.chats h on h.id=m.chat_id where m.user_id=auth.uid() and m.role in('owner','admin','member') and not h.deleted order by h.last_at desc limit 500$$;
@@ -355,7 +369,7 @@ declare h public.chats;a boolean:=priv.admin_of(p_chat);
 begin
  select * into h from public.chats where id=p_chat and kind<>'p' and not deleted;if h.id is null or not priv.sees(p_chat) then raise exception 'denied';end if;
  return jsonb_build_object('n',h.members_n,'online',(select count(*) from public.members m join public.profiles p on p.id=m.user_id where m.chat_id=h.id and m.role in('owner','admin','member') and p.last_seen>now()-interval '90 seconds' and coalesce(p.privacy->>'seen','all')='all'),
-  'members',case when h.kind='g' or a then coalesce((select jsonb_agg(x) from (select jsonb_build_object('id',p.id,'num',abs(p.num),'name',p.name,'photo',p.photo,'gone',p.gone,'role',m.role,'rights',m.rights,'read',m.last_read,'at',m.joined_at) x from public.members m join public.profiles p on p.id=m.user_id where m.chat_id=h.id and m.role in('owner','admin','member') order by array_position(array['owner','admin','member'],m.role),p.last_seen desc limit 500) q),'[]') end,
+  'members',case when h.kind='g' or a then coalesce((select jsonb_agg(x) from (select jsonb_build_object('id',p.id,'num',abs(p.num),'name',p.name,'photo',p.photo,'nc',p.look->'nc','gone',p.gone,'role',m.role,'rights',m.rights,'read',m.last_read,'at',m.joined_at) x from public.members m join public.profiles p on p.id=m.user_id where m.chat_id=h.id and m.role in('owner','admin','member') order by array_position(array['owner','admin','member'],m.role),p.last_seen desc limit 500) q),'[]') end,
   'reads',case when h.kind='k' then coalesce((select jsonb_agg(l) from (select m.last_read l from public.members m where m.chat_id=h.id and m.role in('owner','admin','member') limit 5000) q),'[]') end,
   'asks',case when priv.has(h.id,'inv') then coalesce((select jsonb_agg(jsonb_build_object('id',p.id,'name',p.name,'num',p.num,'photo',p.photo,'t',m.rights->>'t','at',m.joined_at)) from public.members m join public.profiles p on p.id=m.user_id where m.chat_id=h.id and m.role='ask' and not p.gone),'[]') end,
   'banned',case when a then coalesce((select jsonb_agg(jsonb_build_object('id',p.id,'name',p.name,'num',abs(p.num))) from (select * from public.members where chat_id=h.id and role='banned' limit 200) m join public.profiles p on p.id=m.user_id),'[]') end,
@@ -385,7 +399,6 @@ do $$declare t text;begin
  foreach t in array array['limits','notices','tickets','admin_log'] loop execute format('alter table public.%I enable row level security',t);execute format('revoke all on public.%I from public,anon,authenticated',t);end loop;
 end$$;
 alter table priv.days enable row level security;revoke all on priv.days from public,authenticated;
-create or replace function priv.today() returns date language sql stable set search_path='' as $$select (now() at time zone 'Asia/Tashkent')::date$$;
 create or replace function priv.need_boss() returns void language plpgsql stable security definer set search_path='' as $$begin if not priv.boss() then raise exception 'denied';end if;end$$;
 create or replace function priv.limited(u uuid) returns boolean language sql stable security definer set search_path='' as
 $$select exists(select 1 from public.limits where user_id=u and (until is null or until>now()))$$;
@@ -495,7 +508,7 @@ create or replace function public.log_of() returns setof jsonb language plpgsql 
 begin perform priv.need_boss();return query select jsonb_build_object('act',l.act,'uid',l.target,'name',l.name,'info',l.info,'at',l.created_at) from public.admin_log l order by l.id desc limit 200;end$$;
 
 do $$declare f record;begin
- for f in select p.oid::regprocedure s from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='priv' and p.proname in('boss','apart','clip_ok','clip_row','clip_see','bye_user','stay_gone','has','sees','can_post','member_note','chat_num','today','need_boss','limited','banned','guard','person_row','logit') or n.nspname='public' and p.proname in('clip_room','clip_add','clip_edit','clip_del','clips_feed','clip_like','clip_comment','clip_comments_of','clip_comment_act','clip_view','clip_stats','follow','author','clip_news','clip_report','clip_reports','clip_judge','delete_account','send_message','delete_messages','join_chat','add_members','set_member','edit_chat','peek_invite','put_invite','set_pins','give_chat','unlink_chat','chat_state','gone_of','my_chats','seen_now','pulse','ask','panel','people','person','set_limit','notify','tickets_of','answer','other_reports','report_done','log_of') loop
+ for f in select p.oid::regprocedure s from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='priv' and p.proname in('boss','apart','clip_ok','clip_row','clip_see','bye_user','stay_gone','has','friend','look_of','sees','can_post','member_note','chat_num','today','need_boss','limited','banned','guard','person_row','logit') or n.nspname='public' and p.proname in('clip_room','clip_add','clip_edit','clip_del','clips_feed','clip_like','clip_comment','clip_comments_of','clip_comment_act','clip_view','clip_stats','set_look','my_stats','author','clip_news','clip_report','clip_reports','clip_judge','delete_account','send_message','delete_messages','join_chat','add_members','set_member','edit_chat','peek_invite','put_invite','set_pins','give_chat','unlink_chat','chat_state','gone_of','my_chats','seen_now','pulse','ask','panel','people','person','set_limit','notify','tickets_of','answer','other_reports','report_done','log_of') loop
   execute format('revoke all on function %s from public,anon',f.s);execute format('grant execute on function %s to authenticated',f.s);end loop;
 end$$;
 
@@ -511,6 +524,6 @@ create policy antela_clips_u on storage.objects for update to authenticated usin
 create policy antela_clips_d on storage.objects for delete to authenticated using(bucket_id='clips' and ((storage.foldername(name))[1]=(select auth.uid())::text or priv.boss()));
 
 -- ichki yordamchilar: foydalanuvchi to‘g‘ridan-to‘g‘ri chaqira olmaydi
-revoke all on function priv.logit(text,uuid,text),priv.person_row(public.profiles),priv.limited(uuid),priv.banned(uuid),priv.guard(),priv.bye_user(),priv.stay_gone(),priv.member_note(),priv.chat_num() from public,anon,authenticated;
+revoke all on function priv.logit(text,uuid,text),priv.person_row(public.profiles),priv.limited(uuid),priv.banned(uuid),priv.guard(),priv.bye_user(),priv.stay_gone(),priv.member_note(),priv.chat_num(),priv.friend(uuid,uuid),priv.look_of(public.profiles) from public,anon,authenticated;
 
 select 'ANTELA Clips serveri tayyor' as natija;
