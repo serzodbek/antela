@@ -20,68 +20,18 @@ def tap(t,exact=True,last=False,wait=2):
     L=[n for n in nodes() if any((v==t if exact else t in v) for v in (n.getAttribute('text'),n.getAttribute('content-desc')))]
     if not L:print('TOPILMADI',t,[n.getAttribute('text') for n in nodes()][:40]);return 0
     a,b,c,d=map(int,re.findall(r'\d+',L[-1 if last else 0].getAttribute('bounds')));sh('input','tap',str((a+c)//2),str((b+d)//2));time.sleep(wait);print('bosildi',t);return 1
-sh('am','start','-W','-n','uz.antela.app/.MainActivity','--ez','sinov','true');time.sleep(20);shot('1-ochilish')
+sh('settings','put','global','anr_show_background','0');time.sleep(15);sh('am','start','-W','-n','uz.antela.app/.MainActivity','--ez','sinov','true');time.sleep(20);shot('1-ochilish')
 tap('Рус') and tap('Eng');shot('2-ozbekcha');tap('Skip');shot('3-kirish')
 for n in nodes():
     if n.getAttribute('class')=='android.widget.EditText':
         a,b,c,d=map(int,re.findall(r'\d+',n.getAttribute('bounds')));sh('input','tap',str((a+c)//2),str((b+d)//2));time.sleep(1);break
 sh('input','text','Kamol');time.sleep(1);shot('4-klaviatura');sh('input','keyevent','ENTER');time.sleep(4);shot('5-ruxsat');tap('Allow');shot('5b-chatlar')
-sh('svc','wifi','disable');sh('svc','data','disable');time.sleep(4);shot('D-ulanmoqda');sh('svc','wifi','enable');sh('svc','data','enable');time.sleep(5)
-tap('Clips',wait=5);shot('6-clips');tap('Settings');shot('7-sozlamalar');tap('Profile');shot('8-profil')
-sh('input','keyevent','BACK');time.sleep(2);shot('9-orqaga')
+
 def ed(last=True):
     E=[n for n in nodes() if n.getAttribute('class')=='android.widget.EditText']
     if E:
         a,b,c,d=map(int,re.findall(r'\d+',E[-1 if last else 0].getAttribute('bounds')));sh('input','tap',str((a+c)//2),str((b+d)//2));time.sleep(2)
     else:print('MAYDON YOQ')
-tap('Chats');shot('A1-chatlar');tap('Invite a friend',wait=4);shot('A2-taklif')
-if not any(n.getAttribute('text')=='Profile' for n in nodes()):sh('input','keyevent','BACK');time.sleep(2)
-tap('Menu') or tap('Menyu');shot('A3-menyu');tap('Saved messages',exact=False)
-tap('Attach',wait=3);shot('B-ruxsat')
-for k in ('Allow all','Allow','Allow all photos'):
-    if any(k==n.getAttribute('text') for n in nodes()):tap(k,wait=4);break
-shot('B-galereya')
-P=[n for n in nodes() if re.match('Photo \\d|Video \\d',n.getAttribute('content-desc') or n.getAttribute('text') or '')]
-print('RASMLAR',[(n.getAttribute('content-desc'),n.getAttribute('text'),n.getAttribute('bounds')) for n in P])
-for n in P[:3]:
-    a,b,c,d=map(int,re.findall(r'\d+',n.getAttribute('bounds')));sh('input','tap',str((a+c)//2),str((b+d)//2));time.sleep(2)
-shot('B1-tanlandi');tap('Send',wait=5);shot('B3-albom')
-tap('Open video',exact=False,wait=4);shot('B4-video');sh('input','keyevent','BACK');time.sleep(2)
-tap('Attach',wait=3);shot('C-panel');tap('File');shot('C1-fayl');tap('Choose a file',exact=False,wait=5);shot('C3-hujjat');tap('Audio',wait=3);shot('C31-audio');tap('kuyi',exact=False,wait=5) or tap('sinov.mp3',exact=False,wait=5);shot('C4-fayllar');tap('Send',wait=4);shot('C5-musiqa')
-tap('Play',exact=False,wait=3);shot('C6-ijro')
-if not any(n.getAttribute('class')=='android.widget.EditText' for n in nodes()):sh('input','keyevent','BACK');time.sleep(2)
-if any(n.getAttribute('text') in('File','Choose a file') for n in nodes()):sh('input','keyevent','BACK');time.sleep(2)
-ed();sh('input','text','Birinchi');time.sleep(1);tap('Send');shot('C2-yozildi');sh('input','keyevent','BACK');time.sleep(2)
-if not any(n.getAttribute('text')=='Profile' for n in nodes()):sh('input','keyevent','BACK');time.sleep(2)
-sh('am','start','-a','android.intent.action.SEND','-t','text/plain','--es','android.intent.extra.TEXT','Boshqa-ilovadan','-n','uz.antela.app/.MainActivity','--ez','sinov','true');time.sleep(4);shot('S1-ulash');tap('Saved messages',exact=False,wait=3);shot('S2-ulash');sh('input','keyevent','BACK');time.sleep(2)
-if not any(n.getAttribute('text')=='Profile' for n in nodes()):sh('input','keyevent','BACK');time.sleep(2)
-tap('New chat',wait=3);tap('New channel',wait=3);ed(False);sh('input','text','Kitobxon');time.sleep(1);shot('K1-kanal')
-for _ in range(3):
-    N=[n for n in nodes() if n.getAttribute('content-desc') in ('Next','Continue','Done','Create') or n.getAttribute('text') in ('Next','Continue','Done','Create')]
-    if not N:break
-    a,b,c,d=map(int,re.findall(r'\d+',N[-1].getAttribute('bounds')));sh('input','tap',str((a+c)//2),str((b+d)//2));time.sleep(2)
-shot('K2-ochildi')
-for _ in range(4):
-    if any(n.getAttribute('text')=='Profile' for n in nodes()):break
-    sh('input','keyevent','BACK');time.sleep(2)
-tap('Profile');shot('E-profil');sh('input','swipe','160','463','160','145','300');time.sleep(2)
-tap('Settings');tap('Account',exact=False,wait=3);sh('input','swipe','160','434','160','203','300');time.sleep(1);tap('Switch account',exact=False);shot('E0-almashtirish');tap('Add account',exact=False);time.sleep(2);shot('E1-yangi')
-ed();sh('input','text','Vali');sh('input','keyevent','ENTER');time.sleep(6);shot('F-vali');ed(False);shot('L1-qidiruv');sh('input','text','kitob');time.sleep(2);shot('L2-topildi');tap('Kitobxon',exact=False,wait=3);shot('L3-korish');tap('Subscribe',wait=3);shot('L4-obuna')
-sh('input','keyevent','BACK');time.sleep(2);shot('L5-qaytdi');sh('input','keyevent','BACK');time.sleep(2);shot('L6-royxat');tap('New chat',wait=3);shot('G0-kontakt');tap('Kamol',exact=False);shot('G-chat')
-ed();sh('input','text','Salom');time.sleep(1);tap('Send',wait=1);shot('H-tepadan');time.sleep(2)
-sh('cmd','statusbar','expand-notifications');time.sleep(3);shot('I-parda');print([(n.getAttribute('text'),n.getAttribute('content-desc'),n.getAttribute('clickable'),n.getAttribute('resource-id'),n.getAttribute('bounds')) for n in nodes() if 'Vali' in n.getAttribute('text')+n.getAttribute('content-desc') or 'expandableNotificationRow' in n.getAttribute('resource-id') or n.getAttribute('text')=='Salom'])
-print('TUGMALAR',[n.getAttribute('text') for n in nodes() if n.getAttribute('text') in ('Reply','Mark as read','Ответить','Javob berish','O‘qildi','Прочитано')])
-tap('Salom',wait=6);shot('J-ochildi')
-print([n.getAttribute('text') for n in nodes()][:60])
-sh('cmd','statusbar','collapse');time.sleep(2);shot('J2-ilova')
-D=sh('dumpsys','package','uz.antela.app');print('LAUNCHER',re.findall(r'uz.antela.app/.Belgi\d',D)[:4])
-for _ in range(4):
-    if any(n.getAttribute('text')=='Settings' for n in nodes()):break
-    sh('input','keyevent','BACK');time.sleep(2)
-tap('Settings',wait=3);sh('input','swipe','160','434','160','145','400');time.sleep(2);tap('Appearance',exact=False,wait=3);sh('input','swipe','160','492','160','87','300');time.sleep(1);sh('input','swipe','160','492','160','87','300');time.sleep(1);tap('App icon',exact=False,wait=3) or (sh('input','swipe','160','492','160','203','300'),time.sleep(1),tap('App icon',exact=False,wait=3));shot('M1-belgi');tap('Bright',exact=False,wait=6) or tap('Vivid',exact=False,wait=6);shot('M2-belgi');sh('input','keyevent','HOME');time.sleep(3);sh('input','swipe','160','551','160','145','300');time.sleep(4);shot('M3-boshekran');print('YOQILGAN',re.findall(r'(?:enabled|disabled)Components:[^=]{0,300}',sh('dumpsys','package','uz.antela.app'))[:2])
-sh('am','start','-W','-n','uz.antela.app/.MainActivity','--ez','sinov','true');time.sleep(4);shot('M4-qayta')
-print(sh('dumpsys','notification','--noredact')[:0])
-tap('Back',wait=2);tap('Back',wait=2)
 tap('Clips',wait=3);tap('Videos',wait=3);shot('V1-videolar');tap('Add video',wait=4);shot('V2-tanlash')
 V=[n for n in nodes() if re.search('(?i)video|media item',n.getAttribute('content-desc')) and n.getAttribute('bounds')!='[0,0][0,0]' and re.search('taken|Media|sinov|0:0',n.getAttribute('content-desc')+n.getAttribute('text'))]
 print('VIDEOLAR',[(n.getAttribute('content-desc'),n.getAttribute('bounds')) for n in V][:6],[n.getAttribute('content-desc') for n in nodes() if n.getAttribute('content-desc')][:20])
