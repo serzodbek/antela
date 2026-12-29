@@ -64,8 +64,8 @@ shot('K2-ochildi')
 for _ in range(4):
     if any(n.getAttribute('text')=='Profile' for n in nodes()):break
     sh('input','keyevent','BACK');time.sleep(2)
-tap('Profile');shot('E-profil');sh('input','swipe','500','1600','500','500','300');time.sleep(2)
-tap('Settings');tap('Account',exact=False,wait=3);sh('input','swipe','500','1500','500','700','300');time.sleep(1);tap('Switch account',exact=False);shot('E0-almashtirish');tap('Add account',exact=False);time.sleep(2);shot('E1-yangi')
+tap('Profile');shot('E-profil');sh('input','swipe','160','463','160','145','300');time.sleep(2)
+tap('Settings');tap('Account',exact=False,wait=3);sh('input','swipe','160','434','160','203','300');time.sleep(1);tap('Switch account',exact=False);shot('E0-almashtirish');tap('Add account',exact=False);time.sleep(2);shot('E1-yangi')
 ed();sh('input','text','Vali');sh('input','keyevent','ENTER');time.sleep(6);shot('F-vali');ed(False);shot('L1-qidiruv');sh('input','text','kitob');time.sleep(2);shot('L2-topildi');tap('Kitobxon',exact=False,wait=3);shot('L3-korish');tap('Subscribe',wait=3);shot('L4-obuna')
 sh('input','keyevent','BACK');time.sleep(2);shot('L5-qaytdi');sh('input','keyevent','BACK');time.sleep(2);shot('L6-royxat');tap('New chat',wait=3);shot('G0-kontakt');tap('Kamol',exact=False);shot('G-chat')
 ed();sh('input','text','Salom');time.sleep(1);tap('Send',wait=1);shot('H-tepadan');time.sleep(2)
@@ -78,7 +78,7 @@ D=sh('dumpsys','package','uz.antela.app');print('LAUNCHER',re.findall(r'uz.antel
 for _ in range(4):
     if any(n.getAttribute('text')=='Settings' for n in nodes()):break
     sh('input','keyevent','BACK');time.sleep(2)
-tap('Settings',wait=3);sh('input','swipe','500','1500','500','500','400');time.sleep(2);tap('Appearance',exact=False,wait=3);sh('input','swipe','500','1700','500','300','300');time.sleep(1);sh('input','swipe','500','1700','500','300','300');time.sleep(1);tap('App icon',exact=False,wait=3) or (sh('input','swipe','500','1700','500','700','300'),time.sleep(1),tap('App icon',exact=False,wait=3));shot('M1-belgi');tap('Bright',exact=False,wait=6) or tap('Vivid',exact=False,wait=6);shot('M2-belgi');sh('input','keyevent','HOME');time.sleep(3);sh('input','swipe','500','1900','500','500','300');time.sleep(4);shot('M3-boshekran');print('YOQILGAN',re.findall(r'(?:enabled|disabled)Components:[^=]{0,300}',sh('dumpsys','package','uz.antela.app'))[:2])
+tap('Settings',wait=3);sh('input','swipe','160','434','160','145','400');time.sleep(2);tap('Appearance',exact=False,wait=3);sh('input','swipe','160','492','160','87','300');time.sleep(1);sh('input','swipe','160','492','160','87','300');time.sleep(1);tap('App icon',exact=False,wait=3) or (sh('input','swipe','160','492','160','203','300'),time.sleep(1),tap('App icon',exact=False,wait=3));shot('M1-belgi');tap('Bright',exact=False,wait=6) or tap('Vivid',exact=False,wait=6);shot('M2-belgi');sh('input','keyevent','HOME');time.sleep(3);sh('input','swipe','160','551','160','145','300');time.sleep(4);shot('M3-boshekran');print('YOQILGAN',re.findall(r'(?:enabled|disabled)Components:[^=]{0,300}',sh('dumpsys','package','uz.antela.app'))[:2])
 sh('am','start','-W','-n','uz.antela.app/.MainActivity','--ez','sinov','true');time.sleep(4);shot('M4-qayta')
 print(sh('dumpsys','notification','--noredact')[:0])
 tap('Clips',wait=3);tap('Videos',wait=3);shot('V1-videolar');tap('Add video',wait=4);shot('V2-tanlash')
@@ -89,7 +89,7 @@ if V:
     for k in ('Done','Add','Add (1)','Select'):
         if any(n.getAttribute('text')==k for n in nodes()):tap(k,wait=3);break
     time.sleep(3);shot('V3-qayerga');tap('Long video',exact=False,wait=5);shot('V4-tahrir');tap('Posting settings',exact=False,wait=2);shot('V5-sozlama');tap('360p',wait=1);tap('Done',wait=2);shot('V6-360')
-    sh('input','swipe','500','1700','500','900','400');time.sleep(2);ed(False);sh('input','text','Sinovvideo');time.sleep(1);sh('input','keyevent','BACK');time.sleep(2);shot('V7-nom');tap('Post',wait=1);shot('V8-tayyorlanmoqda');time.sleep(20);shot('V9-tayyor');print('ZIP',sp.run('adb logcat -d -s ANTELA-zip | tail -4',shell=True,capture_output=True,text=True).stdout)
+    sh('input','swipe','160','420','160','150','400');time.sleep(2);ed(False);time.sleep(1);sh('input','text','Sinovvideo');time.sleep(2);shot('V7-nom');tap('Post',wait=1);shot('V8-tayyorlanmoqda');time.sleep(20);shot('V9-tayyor');print('ZIP',sp.run('adb logcat -d -s ANTELA-zip | tail -4',shell=True,capture_output=True,text=True).stdout)
 PY
 adb logcat -d | grep -iE "chromium|AndroidRuntime|antela" > logcat.txt || true
 if grep -q "FATAL EXCEPTION" logcat.txt; then grep -A 20 "FATAL EXCEPTION" logcat.txt; exit 1; fi
