@@ -192,9 +192,13 @@ begin if not priv.boss() then raise exception 'denied';end if;update public.clip
 alter table public.profiles add column if not exists gone boolean not null default false;
 alter table public.profiles drop constraint if exists profiles_id_fkey;
 create or replace function priv.bye_user() returns trigger language plpgsql security definer set search_path='' as $$
+declare h record;u uuid;
 begin
  delete from public.clips where owner=old.id;delete from public.follows where user_id=old.id or target=old.id;delete from public.contacts where owner=old.id;delete from public.user_state where user_id=old.id;delete from public.blocks where owner=old.id;
- update public.chats set deleted=true where owner=old.id and kind='k';
+ for h in select id from public.chats where owner=old.id and kind<>'p' and not deleted loop
+  select user_id into u from public.members where chat_id=h.id and role in('admin','member') order by role,joined_at limit 1;
+  if u is null then update public.chats set deleted=true where id=h.id;else update public.members set role='member' where chat_id=h.id and user_id=old.id;update public.members set role='owner',rights='{}' where chat_id=h.id and user_id=u;update public.chats set owner=u where id=h.id;end if;
+ end loop;
  update public.profiles set name='',username=null,bio='',photo=null,privacy='{}',num=-abs(num),gone=true where id=old.id;return old;
 end$$;
 drop trigger if exists antela_bye_user on auth.users;
@@ -213,8 +217,162 @@ create or replace function public.my_chats() returns table(chat jsonb,me jsonb,p
  select to_jsonb(h),jsonb_build_object('role',m.role,'rights',m.rights,'last_read',m.last_read,'joined_at',m.joined_at),
   (select jsonb_build_object('id',p.id,'num',p.num,'name',p.name,'username',p.username,'photo',p.photo,'bio',p.bio,'owner',p.owner,'gone',p.gone,'last_read',o.last_read) from public.members o join public.profiles p on p.id=o.user_id where h.kind='p' and o.chat_id=h.id and o.user_id<>m.user_id limit 1),
   (select to_jsonb(x) from public.messages x where x.chat_id=h.id and not x.deleted and priv.sees_msg(h.id,x.created_at) order by x.id desc limit 1),
-  (select count(*) from (select 1 from public.messages x where x.chat_id=h.id and x.id>m.last_read and not x.deleted and x.sender is distinct from m.user_id and priv.sees_msg(h.id,x.created_at) limit 1000) q)
+  (select count(*) from (select 1 from public.messages x where x.chat_id=h.id and x.id>m.last_read and not x.deleted and not x.data?'sv' and x.sender is distinct from m.user_id and priv.sees_msg(h.id,x.created_at) limit 1000) q)
  from public.members m join public.chats h on h.id=m.chat_id where m.user_id=auth.uid() and m.role in('owner','admin','member') and not h.deleted order by h.last_at desc limit 500$$;
+
+-- ===== Guruh va kanallar: huquqlar, so‘rov bilan kirish, sekin rejim, qadash =====
+drop function if exists public.join_chat(uuid,text);
+do $$declare c text;begin
+ select conname into c from pg_constraint where conrelid='public.members'::regclass and contype='c' and pg_get_constraintdef(oid) like '%banned%' limit 1;
+ if c is not null then execute format('alter table public.members drop constraint %I',c);end if;
+ alter table public.members add constraint members_role_check check(role in('owner','admin','member','left','banned','ask'));
+end$$;
+-- egasi hammasini qila oladi; adminga berilgan huquqlar (belgilanmagan bo‘lsa: o‘chirish, qadash, qo‘shish bor, haydash va sozlash yo‘q)
+create or replace function priv.has(c uuid,k text) returns boolean language sql stable security definer set search_path='' as
+$$select coalesce((select m.role='owner' or m.role='admin' and coalesce(m.rights->>k,case when k in('del','pin','inv') then '1' else '0' end) in('1','true') from public.members m where m.chat_id=c and m.user_id=(select auth.uid())),false)$$;
+create or replace function priv.sees(c uuid) returns boolean language sql stable security definer set search_path='' as
+$$select exists(select 1 from public.chats h where h.id=c and not h.deleted and (priv.inside(c) or h.kind<>'p' and priv.role_of(c) is distinct from 'banned' and (h.is_public or h.kind='g' and exists(select 1 from public.chats k where k.linked=h.id and priv.inside(k.id)))))$$;
+create or replace function priv.can_post(c uuid) returns boolean language plpgsql stable security definer set search_path='' as $$
+declare h public.chats;r text;me uuid:=auth.uid();o uuid;
+begin
+ select * into h from public.chats where id=c and not deleted;r:=priv.role_of(c);
+ if h.id is null or r is null or r in('left','banned','ask') then return false;end if;
+ if h.kind='k' then return r='owner' or r='admin' and coalesce((select rights->>'post' from public.members where chat_id=c and user_id=me),'true')<>'false';end if;
+ if h.kind='g' then return r<>'member' or coalesce(h.settings->>'only_admins','')<>'true' and coalesce((select case when coalesce((rights->>'till')::numeric,0)>0 and (rights->>'till')::numeric<extract(epoch from now())*1000 then 'true' else rights->>'send' end from public.members where chat_id=c and user_id=me),'true')<>'false';end if;
+ select user_id into o from public.members where chat_id=c and user_id<>me limit 1;
+ if o is null then return true;end if;
+ if exists(select 1 from public.blocks b where b.owner=o and b.user_id=me or b.owner=me and b.user_id=o) then return false;end if;
+ return coalesce((select privacy->>'write' from public.profiles where id=o),'all')<>'contacts'
+  or exists(select 1 from public.contacts where owner=o and user_id=me) or exists(select 1 from public.messages where chat_id=c and sender=o);
+end$$;
+create or replace function public.send_message(p_chat uuid,p_client uuid,p_body text default '',p_data jsonb default '{}',p_reply bigint default null) returns public.messages language plpgsql security definer set search_path='' as $$
+declare me uuid:=auth.uid();r public.messages;k text;ad boolean;an boolean;
+begin
+ if me is null or not priv.can_post(p_chat) then raise exception 'denied';end if;
+ if length(coalesce(p_body,''))>4096 or pg_column_size(coalesce(p_data,'{}'))>32000 then raise exception 'too_long';end if;
+ if btrim(coalesce(p_body,''))='' and coalesce(p_data,'{}')='{}' then raise exception 'empty';end if;
+ select m.* into r from public.messages m join priv.authors a on a.msg_id=m.id where m.chat_id=p_chat and m.client_id=p_client and a.user_id=me;
+ if r.id is not null then return r;end if;
+ if (select count(*) from priv.authors a join public.messages m on m.id=a.msg_id where a.user_id=me and m.id>coalesce((select max(id) from public.messages),0)-5000 and m.created_at>now()-interval '10 seconds')>=25 then raise exception 'too_fast';end if;
+ select kind into k from public.chats where id=p_chat;ad:=priv.admin_of(p_chat);an:=k='g' and p_data->>'an' in('1','true') and priv.has(p_chat,'an');
+ if k<>'p' and not coalesce(ad,false) then p_data:=p_data-'an'-'sv'-'by';elsif k='g' and not an then p_data:=p_data-'an';end if;
+ if p_reply is not null and not exists(select 1 from public.messages where id=p_reply and chat_id=p_chat) then p_reply:=null;end if;
+ insert into public.messages(chat_id,sender,client_id,body,data,reply_to) values(p_chat,case when k='k' or an then null else me end,p_client,coalesce(p_body,''),coalesce(p_data,'{}'),p_reply) returning * into r;
+ insert into priv.authors values(r.id,me);
+ update public.chats set last_at=r.created_at where id=p_chat;
+ update public.members set last_read=greatest(last_read,r.id) where chat_id=p_chat and user_id=me;
+ return r;
+end$$;
+create or replace function public.delete_messages(p_ids bigint[]) returns int language plpgsql security definer set search_path='' as $$
+declare n int;
+begin
+ update public.messages m set deleted=true,body='',data='{}',edited_at=now() where m.id=any(p_ids[1:200]) and not m.deleted and priv.inside(m.chat_id)
+  and (exists(select 1 from priv.authors a where a.msg_id=m.id and a.user_id=auth.uid()) or exists(select 1 from public.chats h where h.id=m.chat_id and (h.kind='p' or priv.has(h.id,'del'))));
+ get diagnostics n=row_count;return n;
+end$$;
+create or replace function public.join_chat(p_chat uuid default null,p_code text default null,p_note text default null) returns uuid language plpgsql security definer set search_path='' as $$
+declare me uuid:=auth.uid();c uuid;r text;i public.invites;q boolean;
+begin
+ if me is null then raise exception 'no_auth';end if;
+ if p_code is not null then
+  select * into i from public.invites where code=upper(p_code) and not revoked and (expires_at is null or expires_at>now()) and (max_uses is null or uses<max_uses) for update;
+  c:=i.chat_id;if c is null then raise exception 'bad_code';end if;
+ else select id into c from public.chats h where h.id=p_chat and h.kind<>'p' and (h.is_public or exists(select 1 from public.chats k where k.linked=h.id and priv.inside(k.id)));end if;
+ if c is null or exists(select 1 from public.chats where id=c and deleted) then raise exception 'denied';end if;
+ r:=priv.role_of(c);if r='banned' then raise exception 'banned';end if;
+ if r in('owner','admin','member') then return c;end if;
+ q:=coalesce((select settings->>'rq1' from public.chats where id=c),'')='1';
+ insert into public.members(chat_id,user_id,role,rights) values(c,me,case when q then 'ask' else 'member' end,case when q then jsonb_build_object('t',left(coalesce(p_note,''),80)) else '{}' end) on conflict(chat_id,user_id) do update set role=excluded.role,rights=excluded.rights,joined_at=now(),last_read=0;
+ if p_code is not null then update public.invites set uses=uses+1 where code=i.code;end if;if q then return null;end if;return c;
+end$$;
+create or replace function public.add_members(p_chat uuid,p_users uuid[]) returns int language plpgsql security definer set search_path='' as $$
+declare n int;me uuid:=auth.uid();
+begin
+ if not priv.inside(p_chat) or not exists(select 1 from public.chats h where h.id=p_chat and h.kind<>'p' and not h.deleted and (priv.has(p_chat,'inv') or h.kind='g' and coalesce(h.settings->>'members_add','true')='true')) then raise exception 'denied';end if;
+ if cardinality(p_users)>200 then raise exception 'too_many';end if;
+ insert into public.members(chat_id,user_id) select p_chat,p.id from public.profiles p where p.id=any(p_users) and p.id<>me
+  and coalesce(p.privacy->>'add','all')<>'none' and not exists(select 1 from public.blocks b where b.owner=p.id and b.user_id=me)
+  and (exists(select 1 from public.contacts k where k.owner=me and k.user_id=p.id) or exists(select 1 from public.chats h join public.messages m on m.chat_id=h.id where h.pair=least(me::text,p.id::text)||':'||greatest(me::text,p.id::text) and m.sender=p.id))
+ on conflict(chat_id,user_id) do update set role='member',rights='{}',joined_at=now() where members.role in('ask') and priv.has(p_chat,'inv');
+ get diagnostics n=row_count;return n;
+end$$;
+create or replace function public.set_member(p_chat uuid,p_user uuid,p_role text,p_rights jsonb default '{}') returns void language plpgsql security definer set search_path='' as $$
+declare me text:=priv.role_of(p_chat);o text;
+begin
+ select role into o from public.members where chat_id=p_chat and user_id=p_user;
+ if me is null or me not in('owner','admin') or o is null or o='owner' or p_user=auth.uid() or p_role not in('admin','member','left','banned') or pg_column_size(p_rights)>2000
+  or exists(select 1 from public.chats where id=p_chat and kind='p') then raise exception 'denied';end if;
+ if o='ask' and not priv.has(p_chat,'inv') or o<>'ask' and not priv.has(p_chat,'ban') then raise exception 'denied';end if;
+ if me='admin' and (o='admin' or p_role='admin') then raise exception 'denied';end if;
+ if o in('left','banned') and p_role in('admin','member') then p_role:='left';end if;
+ update public.members set joined_at=case when o='ask' then now() else joined_at end,role=p_role,rights=coalesce(p_rights,'{}') where chat_id=p_chat and user_id=p_user;
+end$$;
+create or replace function public.edit_chat(p_chat uuid,p_title text default null,p_about text default null,p_photo text default null,p_public boolean default null,p_settings jsonb default null,p_linked uuid default null) returns void language plpgsql security definer set search_path='' as $$
+begin
+ if not priv.has(p_chat,'inf') or p_public is not null and priv.role_of(p_chat)<>'owner' or p_linked is not null and priv.role_of(p_linked) is distinct from 'owner' then raise exception 'denied';end if;
+ if p_title is not null and length(btrim(p_title)) not between 1 and 128 or length(coalesce(p_about,''))>500 or length(coalesce(p_photo,''))>300 or pg_column_size(p_settings)>8000 then raise exception 'bad_input';end if;
+ update public.chats set title=coalesce(btrim(p_title),title),about=coalesce(p_about,about),photo=coalesce(p_photo,photo),is_public=coalesce(p_public,is_public),settings=case when p_settings is null then settings else (p_settings-'pins')||jsonb_build_object('pins',coalesce(settings->'pins','[]')) end,linked=coalesce(p_linked,linked) where id=p_chat and kind<>'p' and not deleted;
+end$$;
+create or replace function public.peek_invite(p_code text) returns jsonb language sql stable security definer set search_path='' as
+$$select jsonb_build_object('id',h.id,'kind',h.kind,'title',h.title,'about',h.about,'photo',h.photo,'members',h.members_n,'public',h.is_public,'verified',h.verified,'ask',coalesce(h.settings->>'rq1','')='1') from public.invites i join public.chats h on h.id=i.chat_id
+ where auth.uid() is not null and i.code=upper(p_code) and not i.revoked and not h.deleted and (i.expires_at is null or i.expires_at>now()) and (i.max_uses is null or i.uses<i.max_uses)$$;
+-- guruh va kanal raqami: birinchi 50 tasi egasiga ajratilgan
+alter table public.chats add column if not exists num bigint;
+create sequence if not exists priv.chat_seq start 51;create sequence if not exists priv.chat_own start 1;
+create or replace function priv.chat_num() returns trigger language plpgsql security definer set search_path='' as $$
+begin
+ if new.kind<>'p' and new.num is null then if exists(select 1 from public.profiles where id=new.owner and owner) and (select last_value from priv.chat_own)<50 then new.num:=1000+nextval('priv.chat_own');else new.num:=1000+nextval('priv.chat_seq');end if;end if;return new;
+end$$;
+drop trigger if exists antela_chat_num on public.chats;create trigger antela_chat_num before insert on public.chats for each row execute function priv.chat_num();
+update public.chats set num=1000+nextval('priv.chat_seq') where kind<>'p' and num is null;
+create unique index if not exists chats_num on public.chats(num);
+create or replace function public.put_invite(p_chat uuid,p_code text,p_max int default null,p_until timestamptz default null) returns void language plpgsql security definer set search_path='' as $$
+begin
+ if not priv.has(p_chat,'inv') or p_code!~'^[A-HJKMNP-Z2-9]{10}$' or p_max<1 or (select count(*) from public.invites where chat_id=p_chat)>=100 or exists(select 1 from public.chats where id=p_chat and kind='p') then raise exception 'denied';end if;
+ insert into public.invites(code,chat_id,max_uses,expires_at) values(p_code,p_chat,p_max,p_until) on conflict do nothing;
+end$$;
+create or replace function public.set_pins(p_chat uuid,p_ids bigint[]) returns void language plpgsql security definer set search_path='' as $$
+declare o jsonb;
+begin
+ if not priv.has(p_chat,'pin') or cardinality(p_ids)>50 then raise exception 'denied';end if;
+ select coalesce(settings->'pins','[]') into o from public.chats where id=p_chat;
+ update public.chats set settings=settings||jsonb_build_object('pins',to_jsonb(p_ids)) where id=p_chat and kind<>'p';
+ if exists(select 1 from public.chats where id=p_chat and kind='g') and exists(select 1 from unnest(p_ids) x where not o@>to_jsonb(x)) then
+  insert into public.messages(chat_id,sender,client_id,body,data) select p_chat,null,gen_random_uuid(),coalesce(nullif(name,''),'ID '||num)||' xabarni qadadi',jsonb_build_object('sv',1,'ev','pin') from public.profiles where id=auth.uid();
+ end if;
+end$$;
+create or replace function public.give_chat(p_chat uuid,p_user uuid) returns void language plpgsql security definer set search_path='' as $$
+begin
+ if priv.role_of(p_chat) is distinct from 'owner' or p_user=auth.uid() or not exists(select 1 from public.members m join public.profiles p on p.id=m.user_id where m.chat_id=p_chat and m.user_id=p_user and m.role in('admin','member') and not p.gone) then raise exception 'denied';end if;
+ update public.members set role='admin',rights='{"del":1,"pin":1,"inv":1,"ban":1,"inf":1,"an":1}' where chat_id=p_chat and user_id=auth.uid();
+ update public.members set role='owner',rights='{}' where chat_id=p_chat and user_id=p_user;update public.chats set owner=p_user where id=p_chat;
+end$$;
+create or replace function public.unlink_chat(p_chat uuid) returns void language plpgsql security definer set search_path='' as $$
+begin if priv.role_of(p_chat) is distinct from 'owner' then raise exception 'denied';end if;update public.chats set linked=null where id=p_chat;end$$;
+-- guruh yoki kanal holati: a’zolar, so‘rovlar, havolalar, kim qayergacha o‘qigan
+create or replace function public.chat_state(p_chat uuid) returns jsonb language plpgsql stable security definer set search_path='' as $$
+declare h public.chats;a boolean:=priv.admin_of(p_chat);
+begin
+ select * into h from public.chats where id=p_chat and kind<>'p' and not deleted;if h.id is null or not priv.sees(p_chat) then raise exception 'denied';end if;
+ return jsonb_build_object('n',h.members_n,'online',(select count(*) from public.members m join public.profiles p on p.id=m.user_id where m.chat_id=h.id and m.role in('owner','admin','member') and p.last_seen>now()-interval '90 seconds' and coalesce(p.privacy->>'seen','all')='all'),
+  'members',case when h.kind='g' or a then coalesce((select jsonb_agg(x) from (select jsonb_build_object('id',p.id,'num',abs(p.num),'name',p.name,'photo',p.photo,'gone',p.gone,'role',m.role,'rights',m.rights,'read',m.last_read,'at',m.joined_at) x from public.members m join public.profiles p on p.id=m.user_id where m.chat_id=h.id and m.role in('owner','admin','member') order by array_position(array['owner','admin','member'],m.role),p.last_seen desc limit 500) q),'[]') end,
+  'reads',case when h.kind='k' then coalesce((select jsonb_agg(l) from (select m.last_read l from public.members m where m.chat_id=h.id and m.role in('owner','admin','member') limit 5000) q),'[]') end,
+  'asks',case when priv.has(h.id,'inv') then coalesce((select jsonb_agg(jsonb_build_object('id',p.id,'name',p.name,'num',p.num,'photo',p.photo,'t',m.rights->>'t','at',m.joined_at)) from public.members m join public.profiles p on p.id=m.user_id where m.chat_id=h.id and m.role='ask' and not p.gone),'[]') end,
+  'banned',case when a then coalesce((select jsonb_agg(jsonb_build_object('id',p.id,'name',p.name,'num',abs(p.num))) from (select * from public.members where chat_id=h.id and role='banned' limit 200) m join public.profiles p on p.id=m.user_id),'[]') end,
+  'invites',case when priv.has(h.id,'inv') then coalesce((select jsonb_agg(jsonb_build_object('code',i.code,'n',i.uses,'max',i.max_uses,'till',i.expires_at,'off',i.revoked,'at',i.created_at) order by i.created_at desc) from public.invites i where i.chat_id=h.id),'[]') end);
+end$$;
+-- a’zo qo‘shildi, chiqdi: guruhga yozib qo‘yiladi
+create or replace function priv.member_note() returns trigger language plpgsql security definer set search_path='' as $$
+declare w text;n text;k text;i bigint;
+begin
+ select kind into k from public.chats where id=new.chat_id and not deleted;if k is distinct from 'g' then return null;end if;
+ w:=case when new.role='member' and (tg_op='INSERT' or old.role in('left','banned','ask')) then 'join' when tg_op='UPDATE' and new.role='left' and old.role in('member','admin') then case when auth.uid()=new.user_id then 'left' else 'out' end when tg_op='UPDATE' and new.role='banned' and old.role in('member','admin') then 'out' end;
+ if w is null then return null;end if;select coalesce(nullif(name,''),'ID '||num) into n from public.profiles where id=new.user_id;
+ insert into public.messages(chat_id,sender,client_id,body,data) values(new.chat_id,null,gen_random_uuid(),n||case w when 'join' then ' guruhga qo‘shildi' when 'left' then ' guruhdan chiqdi' else ' guruhdan chiqarildi' end,jsonb_build_object('sv',1,'ev',w,'who',new.user_id)) returning id into i;
+ update public.chats set last_at=now() where id=new.chat_id;return null;
+end$$;
+drop trigger if exists antela_member_note on public.members;
+create trigger antela_member_note after insert or update of role on public.members for each row execute function priv.member_note();
 
 -- ===== Admin panel: faqat egaga =====
 create table if not exists public.notices(id bigint generated always as identity primary key, user_id uuid references public.profiles on delete cascade, kind text not null default 'msg', body text not null default '', data jsonb not null default '{}', created_at timestamptz not null default now());
@@ -235,12 +393,18 @@ create or replace function priv.banned(u uuid) returns boolean language sql stab
 $$select exists(select 1 from public.limits where user_id=u and ban and (until is null or until>now()))$$;
 -- cheklangan odam yoza olmaydi; o‘chirilgan hisobga yozib bo‘lmaydi
 create or replace function priv.guard() returns trigger language plpgsql security definer set search_path='' as $$
+declare st jsonb;
 begin
  if auth.uid() is null then return new;end if;
  if exists(select 1 from public.profiles where id=auth.uid() and gone) then raise exception 'gone';end if;
  if tg_table_name='messages' then
   if exists(select 1 from public.chats h join public.members m on m.chat_id=h.id join public.profiles p on p.id=m.user_id where h.id=new.chat_id and h.kind='p' and m.user_id<>auth.uid() and p.gone) then raise exception 'gone';end if;
   if priv.limited(auth.uid()) and not exists(select 1 from public.chats h join public.members m on m.chat_id=h.id join public.profiles p on p.id=m.user_id where h.id=new.chat_id and h.kind='p' and p.owner) then raise exception 'limited';end if;
+  select settings into st from public.chats where id=new.chat_id and kind='g';
+  if st is not null and priv.role_of(new.chat_id)='member' then
+   if coalesce(nullif(st->>'sl','')::int,0)>0 and exists(select 1 from public.messages m join priv.authors a on a.msg_id=m.id where m.chat_id=new.chat_id and a.user_id=auth.uid() and m.created_at>now()-make_interval(secs=>(st->>'sl')::int-1)) then raise exception 'slow';end if;
+   if st->'pm'->>'med'='0' and new.data?|array['img','al','fl','rv','v1','vo','cl'] or st->'pm'->>'stk'='0' and new.data?|array['st','si','as'] or st->'pm'->>'poll'='0' and new.data?'poll' or st->'pm'->>'lnk'='0' and new.body~*'(https?://|www\.|antela://)' then raise exception 'closed';end if;
+  end if;
  elsif tg_table_name='chats' then if new.kind<>'p' and priv.limited(auth.uid()) then raise exception 'limited';end if;
  elsif priv.limited(auth.uid()) then raise exception 'limited';end if;
  return new;
@@ -331,7 +495,7 @@ create or replace function public.log_of() returns setof jsonb language plpgsql 
 begin perform priv.need_boss();return query select jsonb_build_object('act',l.act,'uid',l.target,'name',l.name,'info',l.info,'at',l.created_at) from public.admin_log l order by l.id desc limit 200;end$$;
 
 do $$declare f record;begin
- for f in select p.oid::regprocedure s from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='priv' and p.proname in('boss','apart','clip_ok','clip_row','clip_see','bye_user','stay_gone','today','need_boss','limited','banned','guard','person_row','logit') or n.nspname='public' and p.proname in('clip_room','clip_add','clip_edit','clip_del','clips_feed','clip_like','clip_comment','clip_comments_of','clip_comment_act','clip_view','clip_stats','follow','author','clip_news','clip_report','clip_reports','clip_judge','delete_account','gone_of','my_chats','seen_now','pulse','ask','panel','people','person','set_limit','notify','tickets_of','answer','other_reports','report_done','log_of') loop
+ for f in select p.oid::regprocedure s from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='priv' and p.proname in('boss','apart','clip_ok','clip_row','clip_see','bye_user','stay_gone','has','sees','can_post','member_note','chat_num','today','need_boss','limited','banned','guard','person_row','logit') or n.nspname='public' and p.proname in('clip_room','clip_add','clip_edit','clip_del','clips_feed','clip_like','clip_comment','clip_comments_of','clip_comment_act','clip_view','clip_stats','follow','author','clip_news','clip_report','clip_reports','clip_judge','delete_account','send_message','delete_messages','join_chat','add_members','set_member','edit_chat','peek_invite','put_invite','set_pins','give_chat','unlink_chat','chat_state','gone_of','my_chats','seen_now','pulse','ask','panel','people','person','set_limit','notify','tickets_of','answer','other_reports','report_done','log_of') loop
   execute format('revoke all on function %s from public,anon',f.s);execute format('grant execute on function %s to authenticated',f.s);end loop;
 end$$;
 
@@ -347,6 +511,6 @@ create policy antela_clips_u on storage.objects for update to authenticated usin
 create policy antela_clips_d on storage.objects for delete to authenticated using(bucket_id='clips' and ((storage.foldername(name))[1]=(select auth.uid())::text or priv.boss()));
 
 -- ichki yordamchilar: foydalanuvchi to‘g‘ridan-to‘g‘ri chaqira olmaydi
-revoke all on function priv.logit(text,uuid,text),priv.person_row(public.profiles),priv.limited(uuid),priv.banned(uuid),priv.guard(),priv.bye_user(),priv.stay_gone() from public,anon,authenticated;
+revoke all on function priv.logit(text,uuid,text),priv.person_row(public.profiles),priv.limited(uuid),priv.banned(uuid),priv.guard(),priv.bye_user(),priv.stay_gone(),priv.member_note(),priv.chat_num() from public,anon,authenticated;
 
 select 'ANTELA Clips serveri tayyor' as natija;
