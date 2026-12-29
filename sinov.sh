@@ -81,6 +81,7 @@ for _ in range(4):
 tap('Settings',wait=3);sh('input','swipe','160','434','160','145','400');time.sleep(2);tap('Appearance',exact=False,wait=3);sh('input','swipe','160','492','160','87','300');time.sleep(1);sh('input','swipe','160','492','160','87','300');time.sleep(1);tap('App icon',exact=False,wait=3) or (sh('input','swipe','160','492','160','203','300'),time.sleep(1),tap('App icon',exact=False,wait=3));shot('M1-belgi');tap('Bright',exact=False,wait=6) or tap('Vivid',exact=False,wait=6);shot('M2-belgi');sh('input','keyevent','HOME');time.sleep(3);sh('input','swipe','160','551','160','145','300');time.sleep(4);shot('M3-boshekran');print('YOQILGAN',re.findall(r'(?:enabled|disabled)Components:[^=]{0,300}',sh('dumpsys','package','uz.antela.app'))[:2])
 sh('am','start','-W','-n','uz.antela.app/.MainActivity','--ez','sinov','true');time.sleep(4);shot('M4-qayta')
 print(sh('dumpsys','notification','--noredact')[:0])
+tap('Back',wait=2);tap('Back',wait=2)
 tap('Clips',wait=3);tap('Videos',wait=3);shot('V1-videolar');tap('Add video',wait=4);shot('V2-tanlash')
 V=[n for n in nodes() if re.search('(?i)video|media item',n.getAttribute('content-desc')) and n.getAttribute('bounds')!='[0,0][0,0]' and re.search('taken|Media|sinov|0:0',n.getAttribute('content-desc')+n.getAttribute('text'))]
 print('VIDEOLAR',[(n.getAttribute('content-desc'),n.getAttribute('bounds')) for n in V][:6],[n.getAttribute('content-desc') for n in nodes() if n.getAttribute('content-desc')][:20])
