@@ -28,9 +28,17 @@ with P() as p:
     a.ev(f"(()=>{{const c={g},m=c.m.find(m=>m[1]==='Xush kelibsiz');c.pins=[{{t:m[2],x:'Xush kelibsiz'}}];save();all(1)}})()");T('qadaldi',C.till(g+".pins?.length===1",12000),C.ev(f"JSON.stringify({g}.pins)"))
     C.ev(f"(()=>{{const m={g}.m.find(m=>m[1]==='Xush kelibsiz');m[4].rx='🔥';svK()}})()");T('reaksiya',a.till(g+".m.find(m=>m[1]==='Xush kelibsiz')[4].rs?.['🔥']===1",9000));T('kim bosgani',a.ev(g+".m.find(m=>m[1]==='Xush kelibsiz')[4].rw?.Sora")=='🔥')
     B.ev(f"(()=>{{const c={g},m=c.m.find(m=>m[1]==='Men ham keldim');delAll(c,m);c.m=c.m.filter(x=>x!==m);all(1)}})()");T('admin o‘chirdi',C.till("!"+g+".m.some(m=>m[1]==='Men ham keldim')",9000))
+    # profil ko‘rinishi boshqa telefonda: rang, naqsh, ism rangi, tug‘ilgan kun, musiqa
+    v="S.chats.find(c=>c.pu&&c.n==='Ega')"
+    a.g.evaluate("""async()=>{const n=8000,b=new DataView(new ArrayBuffer(44+n));const w=(o,s)=>[...s].forEach((c,i)=>b.setUint8(o+i,c.charCodeAt()));w(0,'RIFF');b.setUint32(4,36+n,1);w(8,'WAVEfmt ');b.setUint32(16,16,1);b.setUint16(20,1,1);b.setUint16(22,1,1);b.setUint32(24,8000,1);b.setUint32(28,8000,1);b.setUint16(32,1,1);b.setUint16(34,8,1);w(36,'data');b.setUint32(40,n,1);window.WB=new Blob([b],{type:'audio/wav'})}""")
+    a.ev("(mput('zq1',window.WB),S.mz={id:'zq1',n:'Kuyim'},S.pb=3,S.pq=1,S.nc=9,S.bd='2000-05-24',S.bio='Asoschi',save(),1)");T('ko‘rinish ketdi',a.till("S.lkS===pfSig()&&!!S.mz.r",20000),a.ev("JSON.stringify([S.lkS,pfSig(),S.mz])"))
+    B.ev(f"(location.hash={v}.id,1)");B.W(500);B.ev("(prof(),1)");T('Valida rang va musiqa',B.till(f"{v}.pb===3&&{v}.pq===1&&{v}.nc===9&&{v}.bd9==='2000-05-24'&&{v}.mz?.n==='Kuyim'",12000),B.ev(f"JSON.stringify({v}).slice(0,400)"));B.W(900);B.sh('ega profili');T('musiqa chiqdi',B.g.locator('#pg .pfz').count()==1);T('ma’lumot',B.g.locator('.pfbi',has_text='Asoschi').count()==1);B.g.click('#pg .pfz');B.W(500);T('o‘ynadi',B.till("!!MZ&&!MZ.a.error",4000));B.ev("(mzX(),1)");B.cl()
+    B.ev(f"(location.hash={g}.id,1)");B.W(400)
+    # avtomatik yuklash o‘chiq: bosgandagina yuklanadi
+    C.ev("(S.adl={m:[],w:[],l:20},save(),1)")
     # rasm, guruh rasmi, yangi qurilma
     PX="(()=>{const k=document.createElement('canvas');k.width=k.height=300;const x=k.getContext('2d');x.fillStyle='#2f7fe3';x.fillRect(0,0,300,300);x.fillStyle='#fff';x.fillRect(90,90,120,120);return k.toDataURL('image/jpeg',.8)})()"
-    a.ev(f"(location.hash={g}.id,1)");a.W(300);a.ev(f"(post('Rasm',{{img:{PX}}}),1)");T('rasm keldi',C.till(g+".m.some(m=>m[1]==='Rasm'&&(m[4]?.img||'').startsWith('data:'))",15000),C.ev(f"JSON.stringify({g}.m.at(-1)).slice(0,300)"))
+    a.ev(f"(location.hash={g}.id,1)");a.W(300);a.ev(f"(post('Rasm',{{img:{PX}}}),1)");T('bosishni kutadi',C.till(g+".m.some(m=>m[4]?.hd9)",15000));C.ev(f"(location.hash={g}.id,1)");C.W(500);C.sh('bosib yuklash');C.g.locator('#msgs .m',has_text='Yuklash uchun').click();T('rasm keldi',C.till(g+".m.some(m=>m[1]==='Rasm'&&(m[4]?.img||'').startsWith('data:'))",15000),C.ev(f"JSON.stringify({g}.m.at(-1)).slice(0,300)"))
     a.ev(f"(({g}).ph={PX},gsv(ownC({g})),1)");T('guruh rasmi',C.till("(("+g+".ph)||'').startsWith('data:')",15000))
     D=A(b,'Vali2');D.g.click('[data-md="1"]');D.g.fill('#re8','vali@test.uz');D.g.fill('#rp8','parol-12345');D.g.click('#lock .ok');T('ikkinchi qurilma',D.till("S.reg&&!!S.sv&&$('lock').hidden",15000));T('guruh va ismlar tiklandi',D.till(g+"?.m.some(m=>m[1]==='Xush kelibsiz'&&m[3]==='Ega'&&!m[0])&&"+g+".m.some(m=>m[1]==='Hammaga salom!'&&m[0])",15000),D.ev(f"JSON.stringify({g}?.m||0).slice(0,600)"));T('huquqi bor',D.ev("!!"+g+".ad"));D.ev(f"(location.hash={g}.id,1)");D.W(1500);D.sh('yangi qurilma');D.b=None;D.cx.close()
     # chiqarish
