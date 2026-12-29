@@ -71,7 +71,7 @@ final class Zip {
                     srcId = id;
                     return true;
                 }
-            } catch (IOException | RuntimeException e) { /* ruxsati tugagan bo‘lsa, sahifa faylni o‘zi beradi */ }
+            } catch (IOException | RuntimeException e) { android.util.Log.i("ANTELA-zip", "manba " + e); /* ruxsati tugagan bo‘lsa, sahifa faylni o‘zi beradi */ }
         }
         return false;
     }
@@ -84,10 +84,11 @@ final class Zip {
             src = Uri.fromFile(f);
             srcId = id;
             return true;
-        } catch (IOException | RuntimeException e) { f.delete(); return false; }
+        } catch (IOException | RuntimeException e) { android.util.Log.i("ANTELA-zip", "yozish " + e); f.delete(); return false; }
     }
 
     void go(String id, int side, int bits, long from, long to, boolean mute) {
+        android.util.Log.i("ANTELA-zip", "boshlandi " + side + " " + bits + " " + (src == null ? null : src.getScheme()));
         ui.post(() -> {
             if (!ok(id) || !id.equals(srcId)) { say.to(id, "er", "src"); return; }
             stop();
