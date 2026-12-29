@@ -68,7 +68,7 @@ begin
  if coalesce(p_vis,'all') not in('all','fol','link','me') or p_at>now()+interval '1 year' then raise exception 'bad_input';end if;
  if p_lv and btrim(coalesce(p_title,''))='' or p_lv and p_nw then raise exception 'bad_input';end if;
  if p_nw and btrim(coalesce(p_title,''))='' and btrim(coalesce(p_body,''))='' and p_video is null and p_cover is null then raise exception 'bad_input';end if;
- if (select count(*) from public.clips where owner=me and nw=coalesce(p_nw,false) and created_at>now()-interval '1 day')>=case when p_nw then 60 else 30 end then raise exception 'too_many';end if;
+ if (select count(*) from public.clips where owner=me and nw=coalesce(p_nw,false) and created_at>now()-interval '1 day')>=30*(1+coalesce(p_nw,false)::int) then raise exception 'too_many';end if;
  foreach x in array array_remove(array[p_video,p_cover],null) loop
   if split_part(x,'/',1)<>me::text or not exists(select 1 from storage.objects where bucket_id='clips' and name=x) then raise exception 'no_file';end if;end loop;
  perform pg_advisory_xact_lock(7772);
