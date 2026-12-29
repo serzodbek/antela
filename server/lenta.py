@@ -80,7 +80,7 @@ with P() as p:
     a.g.click('#npw');a.W(500);a.g.fill('#nyt2','Bugun ishga piyoda bordim, juda yaxshi ekan');a.g.click('.nyok');T('post serverga ketdi',a.till("NP.length===1&&!!NP[0].sid",15000),a.ev("JSON.stringify(NP)")[:300]);a.sh('news joylandi')
     B.ev("(NQ[''].at=0,1)");T('Validada post',B.till("(NQ['']&&(NQ[''].at=0),RNP.length===1)",15000));B.W(600);B.sh('news lenta');T('ko‘rinadi',B.g.locator('#nws .nyt',has_text='piyoda').count()==1)
     r9=B.ev("RNP[0].id");B.g.locator(f'#nws [data-nl="{r9}"]').click();B.g.locator(f'#nws [data-nc="{r9}"]').click();B.W(800);B.g.fill('#nyin','Men ham sinab ko‘raman');B.g.click('#nyfm button');T('izoh ketdi',B.till("RNP[0].cm.some(x=>x.rid)",9000));B.sh('news izoh')
-    B.g.click('[data-n1=fw]') if B.g.locator('[data-n1=fw]').count() else T('kuzatish tugmasi',0);B.W(900);T('kuzatadi',B.ev("RNP[0].fw===true||RNP[0].fw===1"),B.ev("JSON.stringify(RNP[0].fw)"));B.cl();B.ev("(nwF='f',NQ={__proto__:null},1)") if 0 else 0
+    T('kuzatish holati keldi',B.till('RNP[0].fw!==undefined',6000));B.ev('RNP[0].fw') or B.g.click('[data-n1=fw]');B.W(900);T('kuzatadi',B.ev("RNP[0].fw===true||RNP[0].fw===1"),B.ev("JSON.stringify(RNP[0].fw)"));B.cl();B.ev("(nwF='f',NQ={__proto__:null},1)") if 0 else 0
     a.ev("(npO(NP[0].id),1)");T('muallifga izoh keldi',a.till("NP[0].cm.length===1",9000));a.sh('news muallif izohi');T('layk soni',a.ev("npLn(NP[0])")>=0);a.cl()
     a.ev("window.X&&1");a.g.click('#npw');a.W(400)
     with a.g.expect_file_chooser() as fc:a.g.click('[data-e=im]')
