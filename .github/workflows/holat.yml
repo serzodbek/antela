@@ -17,3 +17,9 @@ jobs:
 # 1798469395
 # 1798475588
 # 1798482637
+      - run: |
+          U=https://pzanvwdxufezupzhsuaz.supabase.co; K=sb_publishable_FnZDJiFbuelWJ5lktxfjWQ_WRFrePGU
+          for f in 'clips_feed {}' 'clip_room {}' 'clip_news {"p_since":"2026-01-01"}' 'author {"p_user":"00000000-0000-0000-0000-000000000000"}' 'yoq_funksiya {}'; do set -- $f; echo "RPC $1: $(curl -s -w ' [%{http_code}]' -X POST $U/rest/v1/rpc/$1 -H "apikey: $K" -H 'Content-Type: application/json' -d "$2" | cut -c1-200)"; done
+          echo "JADVAL: $(curl -s -w ' [%{http_code}]' "$U/rest/v1/clips?select=id&limit=1" -H "apikey: $K" | cut -c1-160)"
+          for b in clips yoqbaket; do echo "BAKET $b: $(curl -s -w ' [%{http_code}]' $U/storage/v1/object/public/$b/x.mp4 | cut -c1-160)"; done
+          echo "TUS: $(curl -s -o /dev/null -w '%{http_code}' -X OPTIONS $U/storage/v1/upload/resumable -H 'Origin: https://appassets.androidplatform.net' -H 'Access-Control-Request-Method: PATCH')"
