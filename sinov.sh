@@ -18,6 +18,10 @@ def nodes():
     return []
 def tap(t,exact=True,last=False,wait=2):
     L=[n for n in nodes() if any((v==t if exact else t in v) for v in (n.getAttribute('text'),n.getAttribute('content-desc')))]
+    if not L and not getattr(tap,'q',0):
+        tap.q=1;time.sleep(4)
+        try:return tap(t,exact,last,wait)
+        finally:tap.q=0
     if not L:print('TOPILMADI',t,[n.getAttribute('text') for n in nodes()][:40]);return 0
     a,b,c,d=map(int,re.findall(r'\d+',L[-1 if last else 0].getAttribute('bounds')));sh('input','tap',str((a+c)//2),str((b+d)//2));time.sleep(wait);print('bosildi',t);return 1
 sh('settings','put','global','anr_show_background','0');time.sleep(15);sh('am','start','-W','-n','uz.antela.app/.MainActivity','--ez','sinov','true');time.sleep(20);shot('1-ochilish')
@@ -41,6 +45,7 @@ if V:
         if any(n.getAttribute('text')==k for n in nodes()):tap(k,wait=3);break
     time.sleep(3);shot('V3-qayerga');tap('Long video',exact=False,wait=5);shot('V4-tahrir');tap('Posting settings',exact=False,wait=2);shot('V5-sozlama');tap('360p',wait=1);tap('Done',wait=2);shot('V6-360')
     tap('Post',wait=2);sh('input','text','Sinovvideo');time.sleep(2);shot('V7-nom');tap('Post',wait=1);shot('V8-tayyorlanmoqda');time.sleep(20);shot('V9-tayyor');print('ZIP',sp.run('adb logcat -d -s ANTELA-zip | tail -4',shell=True,capture_output=True,text=True).stdout)
+    sh('am','force-stop','uz.antela.app');time.sleep(2);sh('am','start','-W','-n','uz.antela.app/.MainActivity','--ez','sinov','true');time.sleep(15);tap('Clips',wait=4);tap('Videos',wait=5);shot('W1-qayta');sh('input','tap','160','150');time.sleep(4);shot('W2-ijro')
 PY
 adb logcat -d | grep -iE "chromium|AndroidRuntime|antela" > logcat.txt || true
 if grep -q "FATAL EXCEPTION" logcat.txt; then grep -A 20 "FATAL EXCEPTION" logcat.txt; exit 1; fi
