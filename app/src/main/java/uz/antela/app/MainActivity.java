@@ -21,6 +21,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
+import android.speech.RecognizerIntent;
 import android.util.Base64;
 import android.view.View;
 import android.view.WindowInsets;
@@ -53,6 +54,7 @@ public class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final String START = "https://" + HOST + "/index.html";
     private static final int PICK = 1, ASK_WEB = 2, ASK_SHOT = 3, ASK_GEO = 4, ASK_NOTE = 5, ASK_GAL = 6, MIN_WEBVIEW = 123;
+    private static final int SAY = 77;
 
     private FrameLayout root;
     private WebView web;
@@ -224,6 +226,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
+        if (code == SAY) {
+            ArrayList<String> w = result == RESULT_OK && data != null ? data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS) : null;
+            js("window.anSay&&anSay(" + JSONObject.quote(w == null || w.isEmpty() ? "" : w.get(0)) + ")");
+            return;
+        }
         if (code != PICK) return;
         if (result != RESULT_OK) { dropShot(); answer(null); return; }
         List<Uri> l = new ArrayList<>();
@@ -613,6 +620,33 @@ public class MainActivity extends Activity {
                 i.putExtra(Intent.EXTRA_TEXT, text.length() > 4000 ? text.substring(0, 4000) : text);
                 Intent ch = Intent.createChooser(i, null).putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, new android.content.ComponentName[]{new android.content.ComponentName(MainActivity.this, MainActivity.class)});
                 try { startActivity(ch); } catch (Exception e) { }
+            });
+        }
+
+        /** Ovoz bilan qidirish: telefonning o‘z oynasi ochiladi. */
+        @JavascriptInterface
+        public void say(String l) {
+            runOnUiThread(() -> {
+                try {
+                    startActivityForResult(new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, l), SAY);
+                } catch (ActivityNotFoundException e) { js("window.anSay&&anSay('')"); }
+            });
+        }
+
+        /** To‘liq ekranda video: telefon chiziqlari yashirinadi. */
+        @JavascriptInterface
+        public void full(boolean on) {
+            runOnUiThread(() -> {
+                if (Build.VERSION.SDK_INT >= 30) {
+                    WindowInsetsController c = getWindow().getInsetsController();
+                    if (c == null) return;
+                    c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    if (on) c.hide(WindowInsets.Type.systemBars()); else c.show(WindowInsets.Type.systemBars());
+                } else if (on) {
+                    getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+                } else getWindow().getDecorView().setSystemUiVisibility(0);
             });
         }
 
