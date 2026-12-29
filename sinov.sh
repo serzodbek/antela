@@ -90,7 +90,7 @@ if V:
     for k in ('Done','Add','Add (1)','Select'):
         if any(n.getAttribute('text')==k for n in nodes()):tap(k,wait=3);break
     time.sleep(3);shot('V3-qayerga');tap('Long video',exact=False,wait=5);shot('V4-tahrir');tap('Posting settings',exact=False,wait=2);shot('V5-sozlama');tap('360p',wait=1);tap('Done',wait=2);shot('V6-360')
-    sh('input','swipe','160','420','160','150','400');time.sleep(2);ed(False);time.sleep(1);sh('input','text','Sinovvideo');time.sleep(2);shot('V7-nom');tap('Post',wait=1);shot('V8-tayyorlanmoqda');time.sleep(20);shot('V9-tayyor');print('ZIP',sp.run('adb logcat -d -s ANTELA-zip | tail -4',shell=True,capture_output=True,text=True).stdout)
+    tap('Post',wait=2);sh('input','text','Sinovvideo');time.sleep(2);shot('V7-nom');tap('Post',wait=1);shot('V8-tayyorlanmoqda');time.sleep(20);shot('V9-tayyor');print('ZIP',sp.run('adb logcat -d -s ANTELA-zip | tail -4',shell=True,capture_output=True,text=True).stdout)
 PY
 adb logcat -d | grep -iE "chromium|AndroidRuntime|antela" > logcat.txt || true
 if grep -q "FATAL EXCEPTION" logcat.txt; then grep -A 20 "FATAL EXCEPTION" logcat.txt; exit 1; fi
