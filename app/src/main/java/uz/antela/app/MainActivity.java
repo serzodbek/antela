@@ -107,7 +107,7 @@ public class MainActivity extends Activity {
         channels();
         if (getIntent() != null && getIntent().getBooleanExtra("ring", false)) overLock(true);
         demo = getIntent() != null && getIntent().getBooleanExtra("sinov", false);
-        chatToOpen = getIntent() == null ? null : getIntent().getStringExtra("chat");
+        chatToOpen = state == null ? target(getIntent()) : getIntent() == null ? null : getIntent().getStringExtra("chat");
         if (tooOld()) return;
         openWeb();
     }
@@ -123,13 +123,27 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Bildirishnomadagi chat yoki tashqaridan bosilgan taklif va post havolasi. */
+    static String target(Intent i) {
+        if (i == null) return null;
+        Uri u = i.getData();
+        if (Intent.ACTION_VIEW.equals(i.getAction()) && u != null && (i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) {
+            String s = u.toString();
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(?:antela://join/|https://antela\\.me/j/)([A-Za-z0-9]{6,10})/?$").matcher(s);
+            if (m.find()) return "~|~j|" + m.group(1);
+            m = java.util.regex.Pattern.compile("^(?:antela://post/|https://antela\\.me/p/)([0-9a-f-]{36})/?$").matcher(s);
+            if (m.find()) return "~|~p|" + m.group(1);
+        }
+        return i.getStringExtra("chat");
+    }
+
     @Override
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         setIntent(i);
         if (i.getBooleanExtra("ring", false)) overLock(true);
         take(i);
-        String t = i.getStringExtra("chat");
+        String t = target(i);
         if (t != null && web != null) web.evaluateJavascript("window.anOpen&&anOpen(" + JSONObject.quote(t) + ")", null);
     }
 

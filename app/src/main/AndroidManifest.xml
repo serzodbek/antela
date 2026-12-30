@@ -40,6 +40,20 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="*/*" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="antela" android:host="join" />
+                <data android:scheme="antela" android:host="post" />
+            </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="antela.me" android:pathPrefix="/j/" />
+                <data android:scheme="https" android:host="antela.me" android:pathPrefix="/p/" />
+            </intent-filter>
         </activity>
         <activity-alias android:name=".Belgi0" android:targetActivity=".MainActivity" android:exported="true"
             android:enabled="true" android:icon="@mipmap/ic_launcher" android:label="ANTELA">

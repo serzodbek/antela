@@ -301,11 +301,36 @@ public class Aloqa extends Service {
                 for (int j = 0; mu != null && j < mu.length(); j++) mute.add(mu.optString(j));
                 if (!visible && q.optInt("nt", 1) == 1 && !quiet(q.optJSONObject("qh"))) for (int j = 0; it != null && j < it.length(); j++) { JSONObject m = it.getJSONObject(j); if (!mute.contains(m.optString("sid"))) show(ac, m, q.optInt("nps", 1) == 0); }
                 prefs(this).edit().putLong("l" + md5(k), Math.max(last, r.optLong("last"))).apply();
+                notes(q, k, ac, r.optLong("note", -1));
                 JSONObject g = r.optJSONObject("ring");
                 if (g != null) { ring = g.optString("call"); if (!visible && !inCall && rings.add(ring)) ring(ac, g); }
             } catch (IOException | JSONException e) { Log.i(T, "olinmadi: " + e.getMessage()); }
         }
         if (ring == null && ringing != null || inCall) { getSystemService(NotificationManager.class).cancel("qong", 2); ringing = null; } else if (ring != null) ringing = ring;
+    }
+
+    /** ANTELA’ning o‘zidan kelgan xabarlar. Ilova ochiq bo‘lsa, ularni sahifaning o‘zi oladi. */
+    private void notes(JSONObject q, String k, String ac, long now) throws IOException, JSONException {
+        if (now < 0) return;
+        long had = prefs(this).getLong("n" + md5(k), -1);
+        if (now <= had) return;
+        if (had >= 0 && !visible && q.optInt("nt", 1) == 1 && q.optInt("mn") == 0 && !quiet(q.optJSONObject("qh"))) {
+            JSONObject r = rpc(this, "push_notes", new JSONObject().put("p_key", k).put("p_after", had));
+            JSONArray l = r == null ? null : r.optJSONArray("notices");
+            for (int j = 0; l != null && j < l.length(); j++) {
+                JSONObject n = l.getJSONObject(j);
+                String d = n.optString("kind"), b = n.isNull("body") ? "" : n.optString("body");
+                if ("ans".equals(d)) b = w("Murojaatingizga javob", "Ответ на ваше обращение", "Reply to your request") + ": " + b;
+                else if ("lim".equals(d)) b = w("Hisobingiz cheklandi. Batafsil ilovada.", "Ваш аккаунт ограничен. Подробнее в приложении.", "Your account is limited. See the app for details.");
+                else if ("unl".equals(d)) b = w("Cheklov olib tashlandi.", "Ограничение снято.", "The limit was lifted.");
+                show(ac, new JSONObject().put("sid", "a777").put("k", "p").put("t", "ANTELA").put("b", b).put("at", when(n.optString("at"))), q.optInt("nps", 1) == 0);
+            }
+        }
+        prefs(this).edit().putLong("n" + md5(k), now).apply();
+    }
+
+    private static long when(String s) {
+        try { return java.time.OffsetDateTime.parse(s).toInstant().toEpochMilli(); } catch (RuntimeException e) { return System.currentTimeMillis(); }
     }
 
     /** Tinch soatlar: xabar jim qoladi, qo‘ng‘iroq esa jiringlaydi. */
