@@ -21,6 +21,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
+import android.speech.RecognizerIntent;
 import android.util.Base64;
 import android.view.View;
 import android.view.WindowInsets;
@@ -52,21 +53,40 @@ import java.util.List;
 public class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final String START = "https://" + HOST + "/index.html";
-    private static final int PICK = 1, ASK_WEB = 2, ASK_SHOT = 3, ASK_GEO = 4, ASK_NOTE = 5, MIN_WEBVIEW = 123;
+    private static final int PICK = 1, ASK_WEB = 2, ASK_SHOT = 3, ASK_GEO = 4, ASK_NOTE = 5, ASK_GAL = 6, ASK_AUD = 91, MIN_WEBVIEW = 123;
+    private static final int SAY = 77;
+    private Zip zip;
 
     private FrameLayout root;
     private WebView web;
     private ValueCallback<Uri[]> picked;
     private Uri shot;
+    private final List<Uri> given = new ArrayList<>();
+    private String givenText = "";
     private boolean shotVideo;
     private PermissionRequest webAsk;
     private GeolocationPermissions.Callback geoAsk;
     private String geoOrigin;
     private volatile String chatToOpen;
+    private volatile boolean demo;
+    private static java.lang.ref.WeakReference<MainActivity> now = new java.lang.ref.WeakReference<>(null);
+    private Ear ear;
+    private volatile int earAt = -1;
+    private final java.util.Map<String, List<Notification.MessagingStyle.Message>> said = new java.util.HashMap<>();
+
+    static void wake() {
+        MainActivity a = now.get();
+        if (a != null) a.runOnUiThread(() -> a.js("window.anAct&&anAct()"));
+    }
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (state0(state)) Picks.clean(this);
+        if (state0(state)) take(getIntent());
+        now = new java.lang.ref.WeakReference<>(this);
+        ear = new Ear(this, k -> { if (k != 1) earAt = -1; js("window.anEar&&anEar(" + k + ")"); });
+        if (zip == null) zip = new Zip(getApplicationContext(), (i, k, v) -> js("window.anZip&&anZip(" + JSONObject.quote(i) + "," + JSONObject.quote(k) + "," + JSONObject.quote(v) + ")"));
         root = new FrameLayout(this);
         setContentView(root);
         if (Build.VERSION.SDK_INT >= 30) {
@@ -85,7 +105,9 @@ public class MainActivity extends Activity {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, this::goBack);
         }
         channels();
-        chatToOpen = getIntent() == null ? null : getIntent().getStringExtra("chat");
+        if (getIntent() != null && getIntent().getBooleanExtra("ring", false)) overLock(true);
+        demo = getIntent() != null && getIntent().getBooleanExtra("sinov", false);
+        chatToOpen = state == null ? target(getIntent()) : getIntent() == null ? null : getIntent().getStringExtra("chat");
         if (tooOld()) return;
         openWeb();
     }
@@ -101,11 +123,27 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Bildirishnomadagi chat yoki tashqaridan bosilgan taklif va post havolasi. */
+    static String target(Intent i) {
+        if (i == null) return null;
+        Uri u = i.getData();
+        if (Intent.ACTION_VIEW.equals(i.getAction()) && u != null && (i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) {
+            String s = u.toString();
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(?:antela://join/|https://antela\\.me/j/)([A-Za-z0-9]{6,10})/?$").matcher(s);
+            if (m.find()) return "~|~j|" + m.group(1);
+            m = java.util.regex.Pattern.compile("^(?:antela://post/|https://antela\\.me/p/)([0-9a-f-]{36})/?$").matcher(s);
+            if (m.find()) return "~|~p|" + m.group(1);
+        }
+        return i.getStringExtra("chat");
+    }
+
     @Override
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         setIntent(i);
-        String t = i.getStringExtra("chat");
+        if (i.getBooleanExtra("ring", false)) overLock(true);
+        take(i);
+        String t = target(i);
         if (t != null && web != null) web.evaluateJavascript("window.anOpen&&anOpen(" + JSONObject.quote(t) + ")", null);
     }
 
@@ -132,6 +170,10 @@ public class MainActivity extends Activity {
         web = new WebView(this);
         web.setBackgroundColor(Color.TRANSPARENT);
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        // ilovaning o‘zi hech qachon surilmaydi, faqat ichidagi ro‘yxatlar suriladi
+        web.setVerticalScrollBarEnabled(false);
+        web.setHorizontalScrollBarEnabled(false);
+        web.setOnScrollChangeListener((v, x, y, ox, oy) -> { if (x != 0 || y != 0) v.scrollTo(0, 0); });
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -163,8 +205,19 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
-        if (web != null) { web.evaluateJavascript("window.anSave&&anSave()", null); web.onPause(); }
+        if (web != null) { web.evaluateJavascript("window.anSave&&anSave()", null); if (!Aloqa.inCall) web.onPause(); }
         super.onPause();
+    }
+
+    @Override
+    protected void onStart() { super.onStart(); Aloqa.visible = true; getSystemService(NotificationManager.class).cancel("qong", 2); if (Aloqa.wanted(this)) Aloqa.start(this, Aloqa.TICK); }
+
+    @Override
+    protected void onStop() { Aloqa.visible = false; super.onStop(); }
+
+    /** Qulflangan ekranda ham qo‘ng‘iroq oynasi chiqadi. */
+    private void overLock(boolean on) {
+        if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(on); setTurnScreenOn(on); }
     }
 
     @Override
@@ -172,11 +225,14 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (ear != null) ear.watch(false);
         if (web != null) { root.removeView(web); web.destroy(); web = null; }
         super.onDestroy();
     }
 
     private boolean has(String p) { return checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED; }
+
+    private static boolean state0(Bundle b) { return b == null; }
 
     private void answer(Uri[] u) { if (picked != null) picked.onReceiveValue(u); picked = null; shot = null; }
 
@@ -203,6 +259,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
+        if (code == SAY) {
+            ArrayList<String> w = result == RESULT_OK && data != null ? data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS) : null;
+            js("window.anSay&&anSay(" + JSONObject.quote(w == null || w.isEmpty() ? "" : w.get(0)) + ")");
+            return;
+        }
         if (code != PICK) return;
         if (result != RESULT_OK) { dropShot(); answer(null); return; }
         List<Uri> l = new ArrayList<>();
@@ -211,7 +272,17 @@ public class MainActivity extends Activity {
             if (data.getClipData() != null) for (int i = 0; i < data.getClipData().getItemCount(); i++) l.add(data.getClipData().getItemAt(i).getUri());
             else if (data.getData() != null) l.add(data.getData());
         }
-        answer(l.isEmpty() ? null : l.toArray(new Uri[0]));
+        if (l.isEmpty()) { answer(null); return; }
+        zip.picked(l);
+        final ValueCallback<Uri[]> cb = picked;
+        picked = null;
+        shot = null;
+        if (cb == null) return;
+        new Thread(() -> {
+            Uri[] a = new Uri[l.size()];
+            for (int i = 0; i < a.length; i++) a[i] = Picks.copy(getApplicationContext(), l.get(i));
+            runOnUiThread(() -> cb.onReceiveValue(a));
+        }).start();
     }
 
     @Override
@@ -219,10 +290,42 @@ public class MainActivity extends Activity {
         super.onRequestPermissionsResult(code, names, res);
         if (code == ASK_WEB && webAsk != null) { grantWeb(webAsk); webAsk = null; }
         else if (code == ASK_SHOT) { if (has(Manifest.permission.CAMERA)) takeShot(); else answer(null); }
+        else if (code == ASK_GAL) js("window.anGal&&anGal(" + (Gallery.state(this) > 0) + ")");
+        else if (code == ASK_AUD) js("window.anAud&&anAud(" + (Gallery.audioState(this) > 0) + ")");
         else if (code == ASK_GEO && geoAsk != null) {
             geoAsk.invoke(geoOrigin, has(Manifest.permission.ACCESS_COARSE_LOCATION), false);
             geoAsk = null;
         }
+    }
+
+    private void js(String code) { if (web != null) web.evaluateJavascript(code, null); }
+
+    /** Boshqa ilovadan “Ulashish” orqali kelgan matn va fayllar. */
+    private void take(Intent i) {
+        String a = i == null ? null : i.getAction();
+        if (!Intent.ACTION_SEND.equals(a) && !Intent.ACTION_SEND_MULTIPLE.equals(a)) return;
+        if ((i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
+        final List<Uri> l = new ArrayList<>();
+        try {
+            if (Intent.ACTION_SEND.equals(a)) { Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM); if (u != null) l.add(u); }
+            else { ArrayList<Uri> m = i.getParcelableArrayListExtra(Intent.EXTRA_STREAM); if (m != null) l.addAll(m); }
+        } catch (RuntimeException e) { return; }
+        CharSequence t = i.getCharSequenceExtra(Intent.EXTRA_TEXT);
+        final String text = t == null ? "" : t.length() > 4000 ? t.toString().substring(0, 4000) : t.toString();
+        i.setAction(Intent.ACTION_MAIN);
+        new Thread(() -> {
+            List<Uri> ok = new ArrayList<>();
+            for (Uri u : l) {
+                // faqat boshqa ilovaning content manzili: o‘z ichki fayllarimiz so‘ralmasin
+                if (ok.size() > 9 || !"content".equals(u.getScheme()) || u.getAuthority() == null || u.getAuthority().contains(getPackageName())) continue;
+                Uri c = Picks.copy(getApplicationContext(), u);
+                if (Picks.AUTH.equals(c.getAuthority())) ok.add(c);
+            }
+            runOnUiThread(() -> {
+                synchronized (given) { given.clear(); given.addAll(ok); givenText = text; }
+                js("window.anShare&&anShare()");
+            });
+        }).start();
     }
 
     private static String need(String r) {
@@ -243,6 +346,21 @@ public class MainActivity extends Activity {
             Uri u = q.getUrl();
             if (!HOST.equals(u.getHost())) return null;
             String p = u.getPath() == null || u.getPath().length() < 2 ? "index.html" : u.getPath().substring(1);
+            try {
+                if (p.startsWith("_z/")) {
+                    java.io.File f = zip.out(p.substring(3));
+                    if (f == null || !f.isFile()) throw new IOException();
+                    return new WebResourceResponse("video/mp4", null, 200, "OK", java.util.Collections.singletonMap("Content-Length", String.valueOf(f.length())), new java.io.FileInputStream(f));
+                }
+                if (p.startsWith("_g/")) return Gallery.open(MainActivity.this, p);
+                if (p.startsWith("_s/")) {
+                    Uri g;
+                    synchronized (given) { g = given.get(Integer.parseInt(p.substring(3))); }
+                    return new WebResourceResponse(getContentResolver().getType(g), null, getContentResolver().openInputStream(g));
+                }
+            } catch (IOException | RuntimeException e) {
+                return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null, new ByteArrayInputStream(new byte[0]));
+            }
             String t = p.endsWith(".html") ? "text/html" : p.endsWith(".css") ? "text/css" : p.endsWith(".woff") ? "font/woff" : p.endsWith(".js") ? "text/javascript" : "application/octet-stream";
             try { return new WebResourceResponse(t, t.startsWith("text") ? "utf-8" : null, getAssets().open(p)); }
             catch (IOException e) {
@@ -269,6 +387,12 @@ public class MainActivity extends Activity {
     }
 
     private final class Chrome extends WebChromeClient {
+        /** Video hali boshlanmaganda kulrang belgi o‘rniga hech narsa ko‘rinmasin. */
+        @Override
+        public Bitmap getDefaultVideoPoster() {
+            return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
+        }
+
         @Override
         public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams f) {
             answer(null);
@@ -360,7 +484,7 @@ public class MainActivity extends Activity {
         public String pending() { String t = chatToOpen; chatToOpen = null; return t == null ? "" : t; }
 
         @JavascriptInterface
-        public void clear(String tag) { getSystemService(NotificationManager.class).cancel(tag, 1); }
+        public void clear(String tag) { synchronized (said) { said.remove(tag); } getSystemService(NotificationManager.class).cancel(tag, 1); }
 
         @JavascriptInterface
         public void notify(String tag, String kind, String title, String text, String sub, String icon, String ts) {
@@ -368,16 +492,355 @@ public class MainActivity extends Activity {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("chat", tag + "|" + ts);
             Notification.Builder b = new Notification.Builder(MainActivity.this, kind)
                     .setSmallIcon(R.drawable.ic_stat).setColor(0xFF1B70D6)
-                    .setContentTitle(title).setContentText(text).setStyle(new Notification.BigTextStyle().bigText(text))
+                    .setContentTitle(title).setContentText(text)
                     .setCategory(Notification.CATEGORY_MESSAGE).setAutoCancel(true).setShowWhen(true)
                     .setContentIntent(PendingIntent.getActivity(MainActivity.this, tag.hashCode(), i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
             if (!sub.isEmpty()) b.setSubText(sub);
+            Bitmap p = null;
             if (!icon.isEmpty()) {
                 byte[] d = Base64.decode(icon, Base64.DEFAULT);
-                Bitmap p = BitmapFactory.decodeByteArray(d, 0, d.length);
+                p = BitmapFactory.decodeByteArray(d, 0, d.length);
                 if (p != null) b.setLargeIcon(p);
             }
+            boolean many = !"shaxsiy".equals(kind);
+            int cut = "guruh".equals(kind) ? text.indexOf(": ") : -1;
+            String who = cut > 0 && cut < 60 ? text.substring(0, cut) : title, what = cut > 0 && cut < 60 ? text.substring(cut + 2) : text;
+            CharSequence from = who.isEmpty() ? "ANTELA" : who;
+            Notification.MessagingStyle st;
+            if (Build.VERSION.SDK_INT >= 28) {
+                android.app.Person.Builder m = new android.app.Person.Builder().setName(from).setKey(tag + from);
+                if (p != null && !many) m.setIcon(android.graphics.drawable.Icon.createWithBitmap(p));
+                st = new Notification.MessagingStyle(new android.app.Person.Builder().setName("Siz").build());
+                st.setGroupConversation(many);
+                synchronized (said) { add(tag, new Notification.MessagingStyle.Message(what, System.currentTimeMillis(), m.build())); for (Notification.MessagingStyle.Message x : said.get(tag)) st.addMessage(x); }
+            } else {
+                st = new Notification.MessagingStyle("Siz");
+                synchronized (said) { add(tag, new Notification.MessagingStyle.Message(what, System.currentTimeMillis(), from)); for (Notification.MessagingStyle.Message x : said.get(tag)) st.addMessage(x); }
+            }
+            if (many) st.setConversationTitle(title);
+            b.setStyle(st);
+            if (!tag.endsWith("|a777")) {
+                int up = PendingIntent.FLAG_UPDATE_CURRENT;
+                if (!"kanal".equals(kind)) {
+                    Intent a = new Intent(MainActivity.this, Note.class).setAction("javob:" + tag).putExtra("tag", tag);
+                    PendingIntent q = PendingIntent.getBroadcast(MainActivity.this, tag.hashCode(), a, up | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0));
+                    b.addAction(new Notification.Action.Builder(null, words("Javob berish", "Ответить", "Reply"), q)
+                            .addRemoteInput(new android.app.RemoteInput.Builder(Note.KEY).setLabel(words("Xabar", "Сообщение", "Message")).build()).build());
+                }
+                Intent o = new Intent(MainActivity.this, Note.class).setAction("oqildi:" + tag).putExtra("tag", tag);
+                b.addAction(new Notification.Action.Builder(null, words("O‘qildi", "Прочитано", "Mark as read"),
+                        PendingIntent.getBroadcast(MainActivity.this, tag.hashCode() + 1, o, up | PendingIntent.FLAG_IMMUTABLE)).build());
+            }
             getSystemService(NotificationManager.class).notify(tag, 1, b.build());
+        }
+
+        private void add(String tag, Notification.MessagingStyle.Message m) {
+            List<Notification.MessagingStyle.Message> l = said.get(tag);
+            if (l == null) said.put(tag, l = new ArrayList<>());
+            l.add(m);
+            if (l.size() > 8) l.remove(0);
+        }
+
+        private String lang = "uz";
+
+        private String words(String uz, String ru, String en) { return "ru".equals(lang) ? ru : "en".equals(lang) ? en : uz; }
+
+        @JavascriptInterface
+        public void lang(String l) { lang = l; }
+
+        /** Ilova yopiq turganda xabar kutish: hisoblar va sozlama. Bo‘sh bo‘lsa, to‘xtaydi. */
+        @JavascriptInterface
+        public void bg(String json) {
+            android.content.SharedPreferences p = Aloqa.prefs(MainActivity.this);
+            if (json.equals(p.getString("c", ""))) return;
+            p.edit().putString("c", json).commit();
+            runOnUiThread(() -> Aloqa.start(MainActivity.this, Aloqa.GO));
+        }
+
+        /** 0: o‘chiq, 1: yoqiq, lekin ulanmagan, 2: ulangan; +4: batareya cheklovi olingan. */
+        @JavascriptInterface
+        public int bgState() {
+            boolean free = getSystemService(android.os.PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());
+            return (Aloqa.running && Aloqa.wanted(MainActivity.this) ? Aloqa.linked ? 2 : 1 : 0) + (free ? 4 : 0);
+        }
+
+        @JavascriptInterface
+        public void bgFree() {
+            runOnUiThread(() -> {
+                try { startActivity(new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()))); }
+                catch (ActivityNotFoundException e) { try { startActivity(new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); } catch (ActivityNotFoundException x) { /* bu telefonda yo‘q */ } }
+            });
+        }
+
+        /** Qo‘ng‘iroq: boshlandi yoki tugadi, karnay yoki quloqqa. */
+        @JavascriptInterface
+        public void call(boolean on, boolean speaker, String name) {
+            runOnUiThread(() -> {
+                android.media.AudioManager m = getSystemService(android.media.AudioManager.class);
+                boolean was = Aloqa.inCall;
+                Aloqa.inCall = on;
+                Aloqa.callName = name == null ? "" : name;
+                near(on && !speaker);
+                if (on) {
+                    if (focus == null) {
+                        focus = new android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+                            .setAudioAttributes(new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                            .setOnAudioFocusChangeListener(c -> { }).build();
+                        m.requestAudioFocus(focus);
+                    }
+                    setVolumeControlStream(android.media.AudioManager.STREAM_VOICE_CALL);
+                    m.setMode(android.media.AudioManager.MODE_IN_COMMUNICATION);
+                    if (Build.VERSION.SDK_INT >= 31) {
+                        android.media.AudioDeviceInfo best = null;
+                        for (android.media.AudioDeviceInfo d : m.getAvailableCommunicationDevices()) {
+                            int t = d.getType();
+                            boolean ext = t == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO || t == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET || t == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET || t == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES || t == android.media.AudioDeviceInfo.TYPE_USB_HEADSET;
+                            if (speaker ? t == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER : ext || best == null && t == android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE) best = d;
+                        }
+                        if (best != null) m.setCommunicationDevice(best); else m.clearCommunicationDevice();
+                    } else m.setSpeakerphoneOn(speaker);
+                    if (!was) Aloqa.start(MainActivity.this, Aloqa.CALL);
+                } else {
+                    if (focus != null) { m.abandonAudioFocusRequest(focus); focus = null; }
+                    if (Build.VERSION.SDK_INT >= 31) m.clearCommunicationDevice(); else m.setSpeakerphoneOn(false);
+                    m.setMode(android.media.AudioManager.MODE_NORMAL);
+                    setVolumeControlStream(android.media.AudioManager.USE_DEFAULT_STREAM_TYPE);
+                    overLock(false);
+                    if (was) Aloqa.start(MainActivity.this, Aloqa.CALL);
+                }
+            });
+        }
+
+        private android.media.AudioFocusRequest focus;
+        private android.os.PowerManager.WakeLock near;
+
+        /** Telefon quloqqa olib borilganda ekran o‘chadi. */
+        private void near(boolean on) {
+            android.os.PowerManager p = getSystemService(android.os.PowerManager.class);
+            if (near == null && p.isWakeLockLevelSupported(android.os.PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) { near = p.newWakeLock(android.os.PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "antela:quloq"); near.setReferenceCounted(false); }
+            if (near == null) return;
+            if (on) near.acquire(4 * 3600 * 1000L); else if (near.isHeld()) near.release();
+        }
+
+        private android.media.Ringtone tone;
+
+        /** Ilova ochiq turganda kelgan qo‘ng‘iroq ovozi. */
+        @JavascriptInterface
+        public void ring(boolean on) {
+            runOnUiThread(() -> {
+                try {
+                    if (tone != null) { tone.stop(); tone = null; }
+                    if (on) { tone = android.media.RingtoneManager.getRingtone(MainActivity.this, android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_RINGTONE)); if (tone != null) { if (Build.VERSION.SDK_INT >= 28) tone.setLooping(true); tone.play(); } }
+                } catch (RuntimeException e) { tone = null; }
+            });
+        }
+
+        /** Bildirishnomadan kelgan javob va “O‘qildi”lar. */
+        @JavascriptInterface
+        public String acts() { return Note.take(MainActivity.this); }
+
+        /** Ilova sarflagan internet: yuklab olingan va yuborilgan baytlar (telefon yoqilganidan beri). */
+        @JavascriptInterface
+        public String traffic() {
+            int u = android.os.Process.myUid();
+            return android.net.TrafficStats.getUidRxBytes(u) + "," + android.net.TrafficStats.getUidTxBytes(u);
+        }
+
+        @JavascriptInterface
+        public String ver() {
+            try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (PackageManager.NameNotFoundException e) { return ""; }
+        }
+
+        @JavascriptInterface
+        public void keep(boolean on) {
+            runOnUiThread(() -> {
+                if (on) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            });
+        }
+
+        @JavascriptInterface
+        public int ntState() { return getSystemService(NotificationManager.class).areNotificationsEnabled() ? 1 : 0; }
+
+        @JavascriptInterface
+        public void ntSettings() {
+            runOnUiThread(() -> {
+                try { startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName())); }
+                catch (ActivityNotFoundException e) { galSettings(); }
+            });
+        }
+
+        /** Bosh ekrandagi belgi: 0 dan 3 gacha. */
+        @JavascriptInterface
+        public void icon(int n) {
+            if (n < 0 || n > 3) return;
+            PackageManager m = getPackageManager();
+            for (int k = 0; k < 8; k++) {
+                int i = k % 4;
+                if ((k < 4) != (i == n)) continue; // avval yangisi yoqiladi, keyin eskisi o‘chadi
+                m.setComponentEnabledSetting(new android.content.ComponentName(getPackageName(), "uz.antela.app.Belgi" + i),
+                        i == n ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED : PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
+            }
+        }
+
+        @JavascriptInterface
+        public void ear(boolean on) { runOnUiThread(() -> ear.watch(on)); }
+
+        @JavascriptInterface
+        public void earPlay(String b64, int ms, float rate) {
+            byte[] d = Base64.decode(b64, Base64.DEFAULT);
+            runOnUiThread(() -> ear.play(d, ms, rate));
+        }
+
+        @JavascriptInterface
+        public int earPos() { runOnUiThread(() -> earAt = ear.at()); return earAt; }
+
+        @JavascriptInterface
+        public void earStop() { runOnUiThread(() -> { ear.stop(); earAt = -1; }); }
+
+        /** Emulyator sinovi: serverga ulanmasdan ishlaydi. */
+        @JavascriptInterface
+        public boolean demo() { return demo; }
+
+        @JavascriptInterface
+        public int audState() { return Gallery.audioState(MainActivity.this); }
+
+        @JavascriptInterface
+        public void audAsk() { runOnUiThread(() -> requestPermissions(new String[]{Gallery.wantsAudio()}, ASK_AUD)); }
+
+        @JavascriptInterface
+        public String songs() { return Gallery.songs(MainActivity.this); }
+
+        @JavascriptInterface
+        public int galState() { return Gallery.state(MainActivity.this); }
+
+        @JavascriptInterface
+        public void galAsk() { runOnUiThread(() -> requestPermissions(Gallery.wants(), ASK_GAL)); }
+
+        @JavascriptInterface
+        public String gallery(String bucket, int from, int count) { return Gallery.list(MainActivity.this, bucket, from, count); }
+
+        @JavascriptInterface
+        public String galAlbums() { return Gallery.albums(MainActivity.this); }
+
+        @JavascriptInterface
+        public void galSettings() {
+            runOnUiThread(() -> {
+                try { startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null))); }
+                catch (ActivityNotFoundException e) { /* sozlama oynasi yo‘q telefon */ }
+            });
+        }
+
+        @JavascriptInterface
+        public void sound(String kind) {
+            if (!kind.matches("shaxsiy|guruh|kanal")) return;
+            runOnUiThread(() -> {
+                try {
+                    startActivity(new Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName())
+                            .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, kind));
+                } catch (ActivityNotFoundException e) { /* sozlama oynasi yo‘q telefon */ }
+            });
+        }
+
+        @JavascriptInterface
+        public String shared() {
+            try {
+                JSONObject o = new JSONObject();
+                org.json.JSONArray f = new org.json.JSONArray();
+                synchronized (given) {
+                    for (int i = 0; i < given.size(); i++)
+                        f.put(new JSONObject().put("i", i).put("n", given.get(i).getLastPathSegment()).put("t", getContentResolver().getType(given.get(i))));
+                    o.put("t", givenText).put("f", f);
+                    givenText = "";
+                }
+                return o.toString();
+            } catch (org.json.JSONException e) { return "null"; }
+        }
+
+        @JavascriptInterface
+        public void sharedDone() { synchronized (given) { given.clear(); givenText = ""; } }
+
+        @JavascriptInterface
+        public void share(String text) {
+            runOnUiThread(() -> {
+                Intent i = new Intent(Intent.ACTION_SEND);
+                i.setType("text/plain");
+                i.putExtra(Intent.EXTRA_TEXT, text.length() > 4000 ? text.substring(0, 4000) : text);
+                Intent ch = Intent.createChooser(i, null).putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, new android.content.ComponentName[]{new android.content.ComponentName(MainActivity.this, MainActivity.class)});
+                try { startActivity(ch); } catch (Exception e) { }
+            });
+        }
+
+        /** Videoni kichraytirish. Avval manba beriladi: tanlangan faylning o‘zi yoki bo‘laklab. */
+        @JavascriptInterface
+        public boolean zipFrom(String id, String name, double size) { return zip.from(id, name, (long) size); }
+
+        @JavascriptInterface
+        public boolean zipPut(String id, String b64, boolean first) { return zip.put(id, b64, first); }
+
+        @JavascriptInterface
+        public void zipGo(String id, int side, int bits, double from, double to, boolean mute) { zip.go(id, side, bits, (long) from, (long) to, mute); }
+
+        @JavascriptInterface
+        public void zipStop() { zip.stop(); }
+
+        @JavascriptInterface
+        public void zipDone(String id) { zip.done(id); }
+
+        /** Ovoz bilan qidirish: telefonning o‘z oynasi ochiladi. */
+        @JavascriptInterface
+        public void say(String l) {
+            runOnUiThread(() -> {
+                try {
+                    startActivityForResult(new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, l), SAY);
+                } catch (ActivityNotFoundException e) { js("window.anSay&&anSay('')"); }
+            });
+        }
+
+        /** To‘liq ekranda video: telefon chiziqlari yashirinadi. */
+        @JavascriptInterface
+        public void full(boolean on) {
+            runOnUiThread(() -> {
+                if (Build.VERSION.SDK_INT >= 30) {
+                    WindowInsetsController c = getWindow().getInsetsController();
+                    if (c == null) return;
+                    c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    if (on) c.hide(WindowInsets.Type.systemBars()); else c.show(WindowInsets.Type.systemBars());
+                } else if (on) {
+                    getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+                } else getWindow().getDecorView().setSystemUiVisibility(0);
+            });
+        }
+
+        /** Video ko‘rayotganda ekran yorug‘ligi: 0..1, -1 bo‘lsa telefonniki qaytadi. */
+        @JavascriptInterface
+        public void bright(double v) {
+            runOnUiThread(() -> {
+                android.view.WindowManager.LayoutParams p = getWindow().getAttributes();
+                p.screenBrightness = v < 0 ? android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE : (float) Math.max(0.02, Math.min(1, v));
+                getWindow().setAttributes(p);
+            });
+        }
+
+        /** Tepa va past chiziqlar har xil rangda: profil sahifasi uchun. */
+        @JavascriptInterface
+        public void theme2(boolean topDark, int top, boolean botDark, int bot) {
+            runOnUiThread(() -> {
+                int t = 0xFF000000 | top, b = 0xFF000000 | bot;
+                root.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, new int[]{t, t, b, b}));
+                if (Build.VERSION.SDK_INT >= 30) {
+                    WindowInsetsController c = getWindow().getInsetsController();
+                    int s = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS, n = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                    if (c != null) c.setSystemBarsAppearance((topDark ? 0 : s) | (botDark ? 0 : n), s | n);
+                } else {
+                    getWindow().setStatusBarColor(t);
+                    getWindow().setNavigationBarColor(b);
+                    getWindow().getDecorView().setSystemUiVisibility((topDark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR) | (botDark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR));
+                }
+            });
         }
 
         @JavascriptInterface

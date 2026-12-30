@@ -13,7 +13,12 @@ android {
         // Faqat sinov kaliti. Play Market uchun alohida maxfiy kalit ishlatiladi.
         sinov { storeFile file('sinov.jks'); storePassword 'antela-sinov'; keyAlias 'sinov'; keyPassword 'antela-sinov' }
     }
-    buildTypes { release { minifyEnabled false; signingConfig signingConfigs.sinov } }
+    buildTypes { release { minifyEnabled true; shrinkResources true; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'qoida.pro'; signingConfig signingConfigs.sinov } }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     lint { abortOnError false; checkReleaseBuilds false }
+}
+dependencies {
+    implementation 'androidx.media3:media3-transformer:1.8.0'
+    implementation 'androidx.media3:media3-effect:1.8.0'
+    implementation 'androidx.media3:media3-common:1.8.0'
 }

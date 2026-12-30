@@ -1,0 +1,8 @@
+<resources>
+    <style name="Antela" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/kirish</item>
+        <item name="android:windowSplashScreenBackground">@color/kirish</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/bosh</item>
+        <item name="android:windowSplashScreenAnimationDuration">0</item>
+    </style>
+</resources>

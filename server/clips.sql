@@ -208,7 +208,7 @@ alter table public.profiles drop constraint if exists profiles_id_fkey;
 create or replace function priv.bye_user() returns trigger language plpgsql security definer set search_path='' as $$
 declare h record;u uuid;
 begin
- delete from public.clips where owner=old.id;delete from public.follows where user_id=old.id or target=old.id;delete from public.contacts where owner=old.id;delete from public.user_state where user_id=old.id;delete from public.blocks where owner=old.id;
+ delete from public.clips where owner=old.id;delete from public.follows where user_id=old.id or target=old.id;if to_regclass('public.stories') is not null then delete from public.stories where owner=old.id;end if;delete from public.contacts where owner=old.id;delete from public.user_state where user_id=old.id;delete from public.blocks where owner=old.id;
  for h in select id from public.chats where owner=old.id and kind<>'p' and not deleted loop
   select user_id into u from public.members where chat_id=h.id and role in('admin','member') order by role,joined_at limit 1;
   if u is null then update public.chats set deleted=true where id=h.id;else update public.members set role='member' where chat_id=h.id and user_id=old.id;update public.members set role='owner',rights='{}' where chat_id=h.id and user_id=u;update public.chats set owner=u where id=h.id;end if;
@@ -572,8 +572,21 @@ begin
  if p_after>=0 then select jsonb_agg(x order by i) into r from (select g.id i,jsonb_build_object('id',g.id,'sid',h.id,'k',h.kind,'t',case when h.kind='p' then coalesce(nullif(p.name,''),'ID '||p.num) else h.title end,'n',case when h.kind='g' then p.name end,'b',left(g.body,240),'d',(select key from jsonb_object_keys(g.data) key where key in('img','al','fl','rv','vo','st','si','as','poll','geo','ct','cl','v1','pk','ca') limit 1),'at',(extract(epoch from g.created_at)*1000)::bigint) x
   from public.members mb join public.chats h on h.id=mb.chat_id and not h.deleted join public.messages g on g.chat_id=h.id left join public.profiles p on p.id=g.sender
   where mb.user_id=u and mb.role in('owner','admin','member') and g.id>greatest(p_after,mb.last_read) and g.created_at>greatest(now()-interval '2 days',mb.joined_at-interval '1 minute') and not g.deleted and not g.data?'sv' and not exists(select 1 from priv.authors a where a.msg_id=g.id and a.user_id=u) and not exists(select 1 from public.blocks b where b.owner=u and b.user_id=g.sender) order by g.id desc limit 15) q;end if;
- return jsonb_build_object('last',m,'items',coalesce(r,'[]'),'ring',priv.ring_of(u));
+ return jsonb_build_object('last',m,'items',coalesce(r,'[]'),'ring',priv.ring_of(u),'note',(select coalesce(max(n.id),0) from public.notices n join public.profiles p on p.id=u where (n.user_id is null or n.user_id=u) and n.created_at>=p.created_at));
 end$$;
+-- shu telefondagi ochiq turmagan akkaunt va yopiq ilova uchun: ANTELA’dan kelgan xabarlar (faqat akkaunt ochilgandan keyin yuborilganlari)
+create or replace function public.push_notes(p_key text,p_after bigint default -1) returns jsonb language plpgsql stable security definer set search_path='' as $$
+declare u uuid;
+begin
+ select user_id into u from priv.devices where key=p_key;if u is null then return null;end if;
+ return jsonb_build_object('last',coalesce((select max(id) from public.notices),0),'notices',case when p_after<0 then '[]'::jsonb else coalesce((select jsonb_agg(x) from (select jsonb_build_object('id',n.id,'kind',n.kind,'body',n.body,'data',n.data,'at',n.created_at) x from public.notices n join public.profiles p on p.id=u where n.id>p_after and (n.user_id is null or n.user_id=u) and n.created_at>=p.created_at order by n.id limit 30) q),'[]'::jsonb) end);
+end$$;
+create or replace function priv.note_ping() returns trigger language plpgsql security definer set search_path='' as $$
+declare u uuid;
+begin
+ for u in select distinct d.user_id from priv.devices d where (new.user_id is null or d.user_id=new.user_id) and d.at>now()-interval '30 days' limit 3000 loop perform priv.ping(u);end loop;return null;
+end$$;
+drop trigger if exists antela_note_ping on public.notices;create trigger antela_note_ping after insert on public.notices for each row execute function priv.note_ping();
 create or replace function public.call_send(p_call uuid,p_to uuid,p_kind text,p_data jsonb default '{}') returns bigint language plpgsql security definer set search_path='' as $$
 declare me uuid:=auth.uid();r bigint;
 begin
@@ -604,10 +617,10 @@ create or replace function public.call_get(p_call uuid,p_after bigint default 0)
 $$select jsonb_build_object('id',id,'call',call,'from_id',from_id,'to_id',to_id,'kind',kind,'data',data) from public.signals where call=p_call and to_id=auth.uid() and id>p_after order by id limit 300$$;
 create or replace function public.call_ice() returns jsonb language sql stable security definer set search_path='' as $$select coalesce((select ice from priv.turn where id=1),'[]') where auth.uid() is not null$$;
 create or replace function public.set_turn(p_ice jsonb) returns void language plpgsql security definer set search_path='' as $$begin perform priv.need_boss();insert into priv.turn(id,ice) values(1,coalesce(p_ice,'[]')) on conflict(id) do update set ice=excluded.ice;end$$;
-revoke all on function priv.ping(uuid),priv.msg_ping(),priv.ring_of(uuid) from public,anon,authenticated;
-revoke all on function public.push_on(),public.push_off(text),public.push_deny(text,uuid),public.push_take(text,bigint),public.call_send(uuid,uuid,text,jsonb),public.call_now(),public.call_get(uuid,bigint),public.call_ice(),public.set_turn(jsonb) from public,anon;
-grant execute on function public.push_on(),public.push_off(text),public.push_deny(text,uuid),public.push_take(text,bigint),public.call_send(uuid,uuid,text,jsonb),public.call_now(),public.call_get(uuid,bigint),public.call_ice(),public.set_turn(jsonb) to authenticated;
-grant execute on function public.push_off(text),public.push_deny(text,uuid),public.push_take(text,bigint) to anon;
+revoke all on function priv.ping(uuid),priv.msg_ping(),priv.note_ping(),priv.ring_of(uuid) from public,anon,authenticated;
+revoke all on function public.push_on(),public.push_off(text),public.push_deny(text,uuid),public.push_take(text,bigint),public.push_notes(text,bigint),public.call_send(uuid,uuid,text,jsonb),public.call_now(),public.call_get(uuid,bigint),public.call_ice(),public.set_turn(jsonb) from public,anon;
+grant execute on function public.push_on(),public.push_off(text),public.push_deny(text,uuid),public.push_take(text,bigint),public.push_notes(text,bigint),public.call_send(uuid,uuid,text,jsonb),public.call_now(),public.call_get(uuid,bigint),public.call_ice(),public.set_turn(jsonb) to authenticated;
+grant execute on function public.push_off(text),public.push_deny(text,uuid),public.push_take(text,bigint),public.push_notes(text,bigint) to anon;
 
 -- ===== Hikoyalar: 24 soat turadi =====
 create table if not exists public.stories(id uuid primary key, owner uuid not null references public.profiles on delete cascade, data jsonb not null default '{}', files text[] not null default '{}', vis text not null default 'all' check(vis in('all','con','sel')), sel uuid[] not null default '{}', created_at timestamptz not null default now());
