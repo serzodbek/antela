@@ -105,6 +105,7 @@ public class MainActivity extends Activity {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, this::goBack);
         }
         channels();
+        if (getIntent() != null && getIntent().getBooleanExtra("ring", false)) overLock(true);
         demo = getIntent() != null && getIntent().getBooleanExtra("sinov", false);
         chatToOpen = getIntent() == null ? null : getIntent().getStringExtra("chat");
         if (tooOld()) return;
@@ -126,6 +127,7 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         setIntent(i);
+        if (i.getBooleanExtra("ring", false)) overLock(true);
         take(i);
         String t = i.getStringExtra("chat");
         if (t != null && web != null) web.evaluateJavascript("window.anOpen&&anOpen(" + JSONObject.quote(t) + ")", null);
@@ -189,8 +191,19 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
-        if (web != null) { web.evaluateJavascript("window.anSave&&anSave()", null); web.onPause(); }
+        if (web != null) { web.evaluateJavascript("window.anSave&&anSave()", null); if (!Aloqa.inCall) web.onPause(); }
         super.onPause();
+    }
+
+    @Override
+    protected void onStart() { super.onStart(); Aloqa.visible = true; getSystemService(NotificationManager.class).cancel("qong", 2); if (Aloqa.wanted(this)) Aloqa.start(this, Aloqa.TICK); }
+
+    @Override
+    protected void onStop() { Aloqa.visible = false; super.onStop(); }
+
+    /** Qulflangan ekranda ham qo‘ng‘iroq oynasi chiqadi. */
+    private void overLock(boolean on) {
+        if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(on); setTurnScreenOn(on); }
     }
 
     @Override
@@ -514,6 +527,85 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void lang(String l) { lang = l; }
+
+        /** Ilova yopiq turganda xabar kutish: hisoblar va sozlama. Bo‘sh bo‘lsa, to‘xtaydi. */
+        @JavascriptInterface
+        public void bg(String json) {
+            android.content.SharedPreferences p = Aloqa.prefs(MainActivity.this);
+            if (json.equals(p.getString("c", ""))) return;
+            p.edit().putString("c", json).commit();
+            runOnUiThread(() -> Aloqa.start(MainActivity.this, Aloqa.GO));
+        }
+
+        /** 0: o‘chiq, 1: yoqiq, lekin ulanmagan, 2: ulangan; +4: batareya cheklovi olingan. */
+        @JavascriptInterface
+        public int bgState() {
+            boolean free = getSystemService(android.os.PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());
+            return (Aloqa.running && Aloqa.wanted(MainActivity.this) ? Aloqa.linked ? 2 : 1 : 0) + (free ? 4 : 0);
+        }
+
+        @JavascriptInterface
+        public void bgFree() {
+            runOnUiThread(() -> {
+                try { startActivity(new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()))); }
+                catch (ActivityNotFoundException e) { try { startActivity(new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); } catch (ActivityNotFoundException x) { /* bu telefonda yo‘q */ } }
+            });
+        }
+
+        /** Qo‘ng‘iroq: boshlandi yoki tugadi, karnay yoki quloqqa. */
+        @JavascriptInterface
+        public void call(boolean on, boolean speaker, String name) {
+            runOnUiThread(() -> {
+                android.media.AudioManager m = getSystemService(android.media.AudioManager.class);
+                boolean was = Aloqa.inCall;
+                Aloqa.inCall = on;
+                Aloqa.callName = name == null ? "" : name;
+                near(on && !speaker);
+                if (on) {
+                    setVolumeControlStream(android.media.AudioManager.STREAM_VOICE_CALL);
+                    m.setMode(android.media.AudioManager.MODE_IN_COMMUNICATION);
+                    if (Build.VERSION.SDK_INT >= 31) {
+                        android.media.AudioDeviceInfo best = null;
+                        for (android.media.AudioDeviceInfo d : m.getAvailableCommunicationDevices()) {
+                            int t = d.getType();
+                            boolean ext = t == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO || t == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET || t == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET || t == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES || t == android.media.AudioDeviceInfo.TYPE_USB_HEADSET;
+                            if (speaker ? t == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER : ext || best == null && t == android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE) best = d;
+                        }
+                        if (best != null) m.setCommunicationDevice(best); else m.clearCommunicationDevice();
+                    } else m.setSpeakerphoneOn(speaker);
+                    if (!was) Aloqa.start(MainActivity.this, Aloqa.CALL);
+                } else {
+                    if (Build.VERSION.SDK_INT >= 31) m.clearCommunicationDevice(); else m.setSpeakerphoneOn(false);
+                    m.setMode(android.media.AudioManager.MODE_NORMAL);
+                    setVolumeControlStream(android.media.AudioManager.USE_DEFAULT_STREAM_TYPE);
+                    overLock(false);
+                    if (was) Aloqa.start(MainActivity.this, Aloqa.CALL);
+                }
+            });
+        }
+
+        private android.os.PowerManager.WakeLock near;
+
+        /** Telefon quloqqa olib borilganda ekran o‘chadi. */
+        private void near(boolean on) {
+            android.os.PowerManager p = getSystemService(android.os.PowerManager.class);
+            if (near == null && p.isWakeLockLevelSupported(android.os.PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) { near = p.newWakeLock(android.os.PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "antela:quloq"); near.setReferenceCounted(false); }
+            if (near == null) return;
+            if (on) near.acquire(4 * 3600 * 1000L); else if (near.isHeld()) near.release();
+        }
+
+        private android.media.Ringtone tone;
+
+        /** Ilova ochiq turganda kelgan qo‘ng‘iroq ovozi. */
+        @JavascriptInterface
+        public void ring(boolean on) {
+            runOnUiThread(() -> {
+                try {
+                    if (tone != null) { tone.stop(); tone = null; }
+                    if (on) { tone = android.media.RingtoneManager.getRingtone(MainActivity.this, android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_RINGTONE)); if (tone != null) { if (Build.VERSION.SDK_INT >= 28) tone.setLooping(true); tone.play(); } }
+                } catch (RuntimeException e) { tone = null; }
+            });
+        }
 
         /** Bildirishnomadan kelgan javob va “O‘qildi”lar. */
         @JavascriptInterface
