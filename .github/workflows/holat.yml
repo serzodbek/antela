@@ -58,3 +58,6 @@ jobs:
           w.on('message',m=>{console.log('QONG kanal: '+String(m).slice(0,200));process.exit()});w.on('error',e=>{console.log('QONG kanal xato '+e.message);process.exit()});setTimeout(()=>{console.log('QONG kanal javobsiz');process.exit()},15000);
           J
           U=$U K=$K node w.js
+      - run: |
+          for u in https://github.com/serzodbek/antela/releases/download/sinov-95/ANTELA.apk https://raw.githubusercontent.com/serzodbek/antela/yukla/ANTELA.apk https://raw.githubusercontent.com/serzodbek/antela/yukla/ANTELA.zip https://cdn.jsdelivr.net/gh/serzodbek/antela@yukla/ANTELA.zip https://cdn.jsdelivr.net/gh/serzodbek/antela@yukla/ANTELA.apk; do echo "HAVOLA $u $(curl -sL -o /tmp/f -w '%{http_code} %{size_download} %{content_type}' $u) $(sha256sum /tmp/f | cut -c1-12)"; done
+
