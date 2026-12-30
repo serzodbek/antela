@@ -526,4 +526,79 @@ create policy antela_clips_d on storage.objects for delete to authenticated usin
 -- ichki yordamchilar: foydalanuvchi to‘g‘ridan-to‘g‘ri chaqira olmaydi
 revoke all on function priv.logit(text,uuid,text),priv.person_row(public.profiles),priv.limited(uuid),priv.banned(uuid),priv.guard(),priv.bye_user(),priv.stay_gone(),priv.member_note(),priv.chat_num(),priv.friend(uuid,uuid),priv.look_of(public.profiles) from public,anon,authenticated;
 
+-- ===== Bildirishnoma (ilova yopiq turganda) va qo‘ng‘iroq =====
+create table if not exists priv.devices(key text primary key, user_id uuid not null references public.profiles on delete cascade, at timestamptz not null default now());
+create index if not exists devices_u on priv.devices(user_id);
+create table if not exists priv.turn(id int primary key default 1 check(id=1), ice jsonb not null default '[]');
+create table if not exists public.signals(id bigint generated always as identity primary key, call uuid not null, from_id uuid not null references public.profiles on delete cascade, to_id uuid not null references public.profiles on delete cascade, kind text not null check(kind in('ring','ok','sdp','ice','bye','busy')), data jsonb not null default '{}', created_at timestamptz not null default now());
+create index if not exists signals_t on public.signals(to_id,id);create index if not exists signals_c on public.signals(call,id);
+alter table priv.devices enable row level security;alter table priv.turn enable row level security;revoke all on priv.devices,priv.turn from public,anon,authenticated;
+alter table public.signals enable row level security;revoke all on public.signals from public,anon,authenticated;grant select on public.signals to authenticated;
+drop policy if exists antela_sig on public.signals;create policy antela_sig on public.signals for select to authenticated using(to_id=(select auth.uid()));
+do $$begin if exists(select 1 from pg_publication where pubname='supabase_realtime') and not exists(select 1 from pg_publication_tables where pubname='supabase_realtime' and tablename='signals') then alter publication supabase_realtime add table public.signals;end if;end$$;
+-- telefonga “yangilik bor” degan bo‘sh turtki: ichida xabar matni yo‘q
+create or replace function priv.ping(u uuid) returns void language plpgsql security definer set search_path='' as $$
+declare d record;
+begin
+ for d in select key from priv.devices where user_id=u and at>now()-interval '30 days' loop
+  begin perform realtime.send('{}'::jsonb,'n','p:'||md5(d.key||':antela'),false);exception when others then null;end;
+ end loop;
+end$$;
+create or replace function priv.msg_ping() returns trigger language plpgsql security definer set search_path='' as $$
+declare u uuid;
+begin
+ if new.data?'sv' then return null;end if;
+ for u in select mb.user_id from public.members mb where mb.chat_id=new.chat_id and mb.role in('owner','admin','member') and mb.user_id is distinct from auth.uid() and exists(select 1 from priv.devices d where d.user_id=mb.user_id) limit 1000 loop perform priv.ping(u);end loop;
+ return null;
+end$$;
+drop trigger if exists antela_ping on public.messages;create trigger antela_ping after insert on public.messages for each row execute function priv.msg_ping();
+create or replace function public.push_on() returns text language plpgsql security definer set search_path='' as $$
+declare k text;
+begin
+ if auth.uid() is null then raise exception 'denied';end if;
+ delete from priv.devices where at<now()-interval '60 days' or key in(select key from priv.devices where user_id=auth.uid() order by at desc offset 4);
+ k:=replace(gen_random_uuid()::text||gen_random_uuid()::text,'-','');insert into priv.devices(key,user_id) values(k,auth.uid());return k;
+end$$;
+create or replace function public.push_off(p_key text) returns void language sql security definer set search_path='' as $$delete from priv.devices where key=p_key$$;
+create or replace function priv.ring_of(u uuid) returns jsonb language sql stable security definer set search_path='' as
+$$select jsonb_build_object('id',s.id,'call',s.call,'from',s.from_id,'name',coalesce(nullif(p.name,''),'ID '||p.num),'v',coalesce(s.data->>'v','0')='1','at',s.created_at,'sid',(select h.id from public.chats h join public.members a on a.chat_id=h.id and a.user_id=s.from_id join public.members b on b.chat_id=h.id and b.user_id=s.to_id where h.kind='p' limit 1))
+ from public.signals s join public.profiles p on p.id=s.from_id where s.to_id=u and s.kind='ring' and s.created_at>now()-interval '45 seconds' and not exists(select 1 from public.signals z where z.call=s.call and z.kind in('ok','bye','busy')) order by s.id desc limit 1$$;
+-- kalit faqat shu telefonda: yangi xabarlar va jiringlayotgan qo‘ng‘iroqni beradi
+create or replace function public.push_take(p_key text,p_after bigint default -1) returns jsonb language plpgsql security definer set search_path='' as $$
+declare u uuid;r jsonb;m bigint;
+begin
+ update priv.devices set at=now() where key=p_key returning user_id into u;if u is null then return null;end if;
+ select coalesce(max(id),0) into m from public.messages;
+ if p_after>=0 then select jsonb_agg(x order by i) into r from (select g.id i,jsonb_build_object('id',g.id,'sid',h.id,'k',h.kind,'t',case when h.kind='p' then coalesce(nullif(p.name,''),'ID '||p.num) else h.title end,'n',case when h.kind='g' then p.name end,'b',left(g.body,240),'d',(select key from jsonb_object_keys(g.data) key where key in('img','al','fl','rv','vo','st','si','as','poll','geo','ct','cl','v1','pk','ca') limit 1),'at',(extract(epoch from g.created_at)*1000)::bigint) x
+  from public.members mb join public.chats h on h.id=mb.chat_id and not h.deleted join public.messages g on g.chat_id=h.id left join public.profiles p on p.id=g.sender
+  where mb.user_id=u and mb.role in('owner','admin','member') and g.id>greatest(p_after,mb.last_read) and g.created_at>greatest(now()-interval '2 days',mb.joined_at-interval '1 minute') and not g.deleted and not g.data?'sv' and not exists(select 1 from priv.authors a where a.msg_id=g.id and a.user_id=u) and not exists(select 1 from public.blocks b where b.owner=u and b.user_id=g.sender) order by g.id desc limit 15) q;end if;
+ return jsonb_build_object('last',m,'items',coalesce(r,'[]'),'ring',priv.ring_of(u));
+end$$;
+create or replace function public.call_send(p_call uuid,p_to uuid,p_kind text,p_data jsonb default '{}') returns bigint language plpgsql security definer set search_path='' as $$
+declare me uuid:=auth.uid();r bigint;
+begin
+ if me is null or p_to is null or p_to=me or p_call is null or p_kind not in('ring','ok','sdp','ice','bye','busy') then raise exception 'denied';end if;
+ if length(coalesce(p_data,'{}')::text)>24000 then raise exception 'too_long';end if;
+ if not exists(select 1 from public.chats h join public.members a on a.chat_id=h.id and a.user_id=me join public.members b on b.chat_id=h.id and b.user_id=p_to where h.kind='p' and not h.deleted) or exists(select 1 from public.blocks where owner=p_to and user_id=me or owner=me and user_id=p_to) or exists(select 1 from public.profiles where id in(me,p_to) and gone) or priv.limited(me) then raise exception 'denied';end if;
+ if exists(select 1 from public.signals where call=p_call and not (from_id in(me,p_to) and to_id in(me,p_to))) then raise exception 'denied';end if;
+ if p_kind='ring' then
+  if (select count(*) from public.signals where from_id=me and kind='ring' and created_at>now()-interval '1 minute')>=6 then raise exception 'too_fast';end if;
+  if exists(select 1 from public.signals where call=p_call) then raise exception 'denied';end if;
+ elsif not exists(select 1 from public.signals where call=p_call) then raise exception 'denied';
+ elsif (select count(*) from public.signals where call=p_call and from_id=me)>400 then raise exception 'too_fast';end if;
+ delete from public.signals where created_at<now()-interval '6 hours';
+ insert into public.signals(call,from_id,to_id,kind,data) values(p_call,me,p_to,p_kind,coalesce(p_data,'{}')) returning id into r;
+ if p_kind in('ring','bye') then perform priv.ping(p_to);elsif p_kind in('ok','busy') then perform priv.ping(me);end if;
+ return r;
+end$$;
+create or replace function public.call_now() returns jsonb language sql stable security definer set search_path='' as $$select priv.ring_of(auth.uid())$$;
+create or replace function public.call_get(p_call uuid,p_after bigint default 0) returns setof jsonb language sql stable security definer set search_path='' as
+$$select jsonb_build_object('id',id,'call',call,'from_id',from_id,'to_id',to_id,'kind',kind,'data',data) from public.signals where call=p_call and to_id=auth.uid() and id>p_after order by id limit 300$$;
+create or replace function public.call_ice() returns jsonb language sql stable security definer set search_path='' as $$select coalesce((select ice from priv.turn where id=1),'[]') where auth.uid() is not null$$;
+create or replace function public.set_turn(p_ice jsonb) returns void language plpgsql security definer set search_path='' as $$begin perform priv.need_boss();insert into priv.turn(id,ice) values(1,coalesce(p_ice,'[]')) on conflict(id) do update set ice=excluded.ice;end$$;
+revoke all on function priv.ping(uuid),priv.msg_ping(),priv.ring_of(uuid) from public,anon,authenticated;
+revoke all on function public.push_on(),public.push_off(text),public.push_take(text,bigint),public.call_send(uuid,uuid,text,jsonb),public.call_now(),public.call_get(uuid,bigint),public.call_ice(),public.set_turn(jsonb) from public,anon;
+grant execute on function public.push_on(),public.push_off(text),public.push_take(text,bigint),public.call_send(uuid,uuid,text,jsonb),public.call_now(),public.call_get(uuid,bigint),public.call_ice(),public.set_turn(jsonb) to authenticated;
+grant execute on function public.push_off(text),public.push_take(text,bigint) to anon;
+
 select 'ANTELA Clips serveri tayyor' as natija;
