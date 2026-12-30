@@ -757,6 +757,11 @@ begin
  insert into public.clip_votes values(p_clip,auth.uid(),p_opt) on conflict(clip_id,user_id) do update set opt=excluded.opt;return public.clip_polls(array[p_clip])->p_clip::text;
 end$$;
 create or replace function public.clip_shared(p_clip uuid) returns void language sql security definer set search_path='' as $$update public.clips c set shares_n=shares_n+1 where id=p_clip and auth.uid() is not null and owner<>auth.uid() and priv.clip_see(c)$$;
+-- izohga javob: tagma-tag ko‘rinadi
+alter table public.clip_comments add column if not exists reply_to bigint references public.clip_comments on delete set null;
+create or replace function public.clip_reply(p_id uuid,p_body text,p_to bigint) returns bigint language plpgsql security definer set search_path='' as $$
+declare i bigint;t bigint;begin select coalesce(reply_to,id) into t from public.clip_comments where id=p_to and clip_id=p_id;i:=public.clip_comment(p_id,p_body);update public.clip_comments set reply_to=t where id=i and user_id=auth.uid();return i;end$$;
+create or replace function public.clip_tree(p_id uuid) returns jsonb language sql stable security definer set search_path='' as $$select coalesce(jsonb_object_agg(id,reply_to),'{}') from public.clip_comments where clip_id=p_id and reply_to is not null and priv.clip_ok(p_id)$$;
 create or replace function public.clips_by(p_ids uuid[]) returns jsonb language sql stable security definer set search_path='' as $$select coalesce(jsonb_agg(priv.clip_row(c)),'[]') from public.clips c where c.id=any(p_ids[1:60]) and priv.clip_see(c)$$;
 create or replace function public.clip_result(p_clip uuid) returns jsonb language sql stable security definer set search_path='' as
 $$select jsonb_build_object('views',c.views_n,'likes',c.likes_n,'comments',c.comments_n,'shares',c.shares_n,'people',(select count(*) from public.clip_views v where v.clip_id=c.id),'avg',(select coalesce(avg(least(v.ratio,1)),0) from public.clip_views v where v.clip_id=c.id),
@@ -766,7 +771,7 @@ $$select jsonb_build_object('views',c.views_n,'likes',c.likes_n,'comments',c.com
  from public.clips c where c.id=p_clip and (c.owner=auth.uid() or priv.boss())$$;
 
 do $$declare f record;begin
- for f in select p.oid::regprocedure s from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname in('story_add','story_del','stories_feed','story_seen','story_who','stories_old','poll_vote','polls_mine','poll_who','typing_now','my_state','guard_stats','chat_days','my_tickets','tickets_seen','err_add','errs_get','err_done','clip_polls','clip_vote','clip_shared','clips_by','clip_result') loop execute format('revoke all on function %s from public,anon',f.s);execute format('grant execute on function %s to authenticated',f.s);end loop;
+ for f in select p.oid::regprocedure s from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname in('story_add','story_del','stories_feed','story_seen','story_who','stories_old','poll_vote','polls_mine','poll_who','typing_now','my_state','guard_stats','chat_days','my_tickets','tickets_seen','err_add','errs_get','err_done','clip_polls','clip_vote','clip_shared','clips_by','clip_result','clip_reply','clip_tree') loop execute format('revoke all on function %s from public,anon',f.s);execute format('grant execute on function %s to authenticated',f.s);end loop;
 end$$;
 revoke all on function priv.group_guard(),priv.story_see(public.stories),priv.story_file(text) from public,anon;grant execute on function priv.story_file(text),priv.story_see(public.stories) to authenticated;
 revoke execute on function priv.story_see(public.stories) from authenticated;
