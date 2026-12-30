@@ -1,6 +1,7 @@
 <resources>
     <color name="fon">#0E0E10</color>
+    <color name="kirish">#070A1C</color>
     <style name="Antela" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/fon</item>
+        <item name="android:windowBackground">@color/kirish</item>
     </style>
 </resources>

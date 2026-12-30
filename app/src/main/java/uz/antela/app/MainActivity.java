@@ -373,6 +373,12 @@ public class MainActivity extends Activity {
     }
 
     private final class Chrome extends WebChromeClient {
+        /** Video hali boshlanmaganda kulrang belgi o‘rniga hech narsa ko‘rinmasin. */
+        @Override
+        public Bitmap getDefaultVideoPoster() {
+            return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
+        }
+
         @Override
         public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams f) {
             answer(null);
@@ -562,6 +568,12 @@ public class MainActivity extends Activity {
                 Aloqa.callName = name == null ? "" : name;
                 near(on && !speaker);
                 if (on) {
+                    if (focus == null) {
+                        focus = new android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+                            .setAudioAttributes(new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                            .setOnAudioFocusChangeListener(c -> { }).build();
+                        m.requestAudioFocus(focus);
+                    }
                     setVolumeControlStream(android.media.AudioManager.STREAM_VOICE_CALL);
                     m.setMode(android.media.AudioManager.MODE_IN_COMMUNICATION);
                     if (Build.VERSION.SDK_INT >= 31) {
@@ -575,6 +587,7 @@ public class MainActivity extends Activity {
                     } else m.setSpeakerphoneOn(speaker);
                     if (!was) Aloqa.start(MainActivity.this, Aloqa.CALL);
                 } else {
+                    if (focus != null) { m.abandonAudioFocusRequest(focus); focus = null; }
                     if (Build.VERSION.SDK_INT >= 31) m.clearCommunicationDevice(); else m.setSpeakerphoneOn(false);
                     m.setMode(android.media.AudioManager.MODE_NORMAL);
                     setVolumeControlStream(android.media.AudioManager.USE_DEFAULT_STREAM_TYPE);
@@ -584,6 +597,7 @@ public class MainActivity extends Activity {
             });
         }
 
+        private android.media.AudioFocusRequest focus;
         private android.os.PowerManager.WakeLock near;
 
         /** Telefon quloqqa olib borilganda ekran o‘chadi. */
@@ -784,6 +798,16 @@ public class MainActivity extends Activity {
                 } else if (on) {
                     getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
                 } else getWindow().getDecorView().setSystemUiVisibility(0);
+            });
+        }
+
+        /** Video ko‘rayotganda ekran yorug‘ligi: 0..1, -1 bo‘lsa telefonniki qaytadi. */
+        @JavascriptInterface
+        public void bright(double v) {
+            runOnUiThread(() -> {
+                android.view.WindowManager.LayoutParams p = getWindow().getAttributes();
+                p.screenBrightness = v < 0 ? android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE : (float) Math.max(0.02, Math.min(1, v));
+                getWindow().setAttributes(p);
             });
         }
 
