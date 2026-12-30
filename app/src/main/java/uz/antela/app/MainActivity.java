@@ -154,6 +154,10 @@ public class MainActivity extends Activity {
         web = new WebView(this);
         web.setBackgroundColor(Color.TRANSPARENT);
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        // ilovaning o‘zi hech qachon surilmaydi, faqat ichidagi ro‘yxatlar suriladi
+        web.setVerticalScrollBarEnabled(false);
+        web.setHorizontalScrollBarEnabled(false);
+        web.setOnScrollChangeListener((v, x, y, ox, oy) -> { if (x != 0 || y != 0) v.scrollTo(0, 0); });
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
