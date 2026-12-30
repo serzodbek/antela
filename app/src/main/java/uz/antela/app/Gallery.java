@@ -94,17 +94,54 @@ final class Gallery {
         } catch (JSONException | RuntimeException e) { return "[]"; }
     }
 
-    /** _g/t/i/12 kichik rasm, _g/f/v/12 asl fayl. */
+    static String wantsAudio() { return Build.VERSION.SDK_INT >= 33 ? "android.permission.READ_MEDIA_AUDIO" : Manifest.permission.READ_EXTERNAL_STORAGE; }
+
+    static int audioState(Context c) { return has(c, wantsAudio()) ? 1 : 0; }
+
+    /** Telefondagi musiqalar: nomi, ijrochisi, davomiyligi. Yangisi tepada. */
+    static String songs(Context c) {
+        JSONArray out = new JSONArray();
+        String[] cols = {MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.DURATION,
+                MediaStore.Audio.Media.SIZE, MediaStore.Audio.Media.MIME_TYPE, MediaStore.Audio.Media.DISPLAY_NAME};
+        try (Cursor q = c.getContentResolver().query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, cols, MediaStore.Audio.Media.IS_MUSIC + "!=0 AND " + MediaStore.Audio.Media.SIZE + ">0", null,
+                MediaStore.Audio.Media.DATE_ADDED + " DESC, " + MediaStore.Audio.Media._ID + " DESC")) {
+            while (q != null && q.moveToNext() && out.length() < 5000) {
+                JSONObject o = new JSONObject();
+                o.put("i", q.getLong(0));
+                o.put("n", q.getString(1) == null ? "" : q.getString(1));
+                o.put("a", q.getString(2) == null ? "" : q.getString(2));
+                o.put("d", q.getLong(3));
+                o.put("z", q.getLong(4));
+                o.put("t", q.getString(5) == null ? "" : q.getString(5));
+                o.put("f", q.getString(6) == null ? "" : q.getString(6));
+                out.put(o);
+            }
+        } catch (JSONException | RuntimeException e) { return out.toString(); }
+        return out.toString();
+    }
+
+    /** Musiqa muqovasi, bo‘lmasa null. */
+    private static Bitmap cover(Context c, Uri u) throws IOException {
+        if (Build.VERSION.SDK_INT >= 29) return c.getContentResolver().loadThumbnail(u, new Size(160, 160), null);
+        android.media.MediaMetadataRetriever m = new android.media.MediaMetadataRetriever();
+        try {
+            m.setDataSource(c, u);
+            byte[] b = m.getEmbeddedPicture();
+            return b == null ? null : android.graphics.BitmapFactory.decodeByteArray(b, 0, b.length);
+        } finally { try { m.release(); } catch (Exception e) { /* yopilgan */ } }
+    }
+
+    /** _g/t/i/12 kichik rasm, _g/f/v/12 asl fayl, a — musiqa. */
     static WebResourceResponse open(Context c, String path) throws IOException {
         String[] p = path.split("/");
         if (p.length != 4 || !p[3].matches("\\d{1,18}")) throw new IOException();
-        boolean video = p[2].equals("v");
+        boolean video = p[2].equals("v"), song = p[2].equals("a");
         long id = Long.parseLong(p[3]);
-        Uri u = ContentUris.withAppendedId(video ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI : MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id);
+        Uri u = ContentUris.withAppendedId(song ? MediaStore.Audio.Media.EXTERNAL_CONTENT_URI : video ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI : MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id);
         ContentResolver r = c.getContentResolver();
         try {
             if (p[1].equals("t")) {
-                Bitmap b = Build.VERSION.SDK_INT >= 29 ? r.loadThumbnail(u, new Size(320, 320), null)
+                Bitmap b = song ? cover(c, u) : Build.VERSION.SDK_INT >= 29 ? r.loadThumbnail(u, new Size(320, 320), null)
                         : video ? MediaStore.Video.Thumbnails.getThumbnail(r, id, MediaStore.Video.Thumbnails.MINI_KIND, null)
                         : MediaStore.Images.Thumbnails.getThumbnail(r, id, MediaStore.Images.Thumbnails.MINI_KIND, null);
                 if (b == null) throw new IOException();

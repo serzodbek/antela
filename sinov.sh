@@ -56,6 +56,7 @@ for n in P[:3]:
 shot('B1-tanlandi');tap('Send',wait=5);shot('B3-albom')
 tap('Open video',exact=False,wait=4);shot('B4-video');sh('input','keyevent','BACK');time.sleep(2)
 tap('Attach',wait=3);shot('C-panel');tap('File');shot('C1-fayl');tap('Choose a file',exact=False,wait=5);shot('C3-hujjat');tap('Audio',wait=3);shot('C31-audio');tap('kuyi',exact=False,wait=5) or tap('sinov.mp3',exact=False,wait=5);shot('C4-fayllar');tap('Send',wait=4);shot('C5-musiqa')
+tap('Attach',wait=3);tap('File');tap('Choose music',exact=False,wait=4);shot('Z1-ruxsat');tap('Allow',wait=4);shot('Z2-musiqalar');tap('kuyi',exact=False,wait=2);shot('Z3-tanlandi');tap('Send (1)',wait=6);shot('Z4-yuborish');tap('Send',wait=4);shot('Z5-chat')
 tap('Play',exact=False,wait=3);shot('C6-ijro')
 if not any(n.getAttribute('class')=='android.widget.EditText' for n in nodes()):sh('input','keyevent','BACK');time.sleep(2)
 if any(n.getAttribute('text') in('File','Choose a file') for n in nodes()):sh('input','keyevent','BACK');time.sleep(2)
@@ -103,7 +104,7 @@ if V:
 tap('Chats',last=True,wait=3);tap('News',wait=4);shot('N1-mavzular');tap('Nature',wait=1);tap('Food',wait=1);tap('Music',wait=1);tap('Done (3)',wait=5);shot('N2-news');tap('Write a post',wait=3);sh('input','text','Birinchi%spostim');time.sleep(1);shot('N3-yozish');tap('Post',wait=4);shot('N4-joylandi');sh('input','swipe','160','420','160','120','300');time.sleep(3);shot('N5-pastda');sh('input','keyevent','BACK');time.sleep(2);shot('N6-orqaga')
 tap('News',wait=3)
 tap('Write a post',wait=3);tap('Emoji',wait=9);shot('X1-emoji');tap('Normal',wait=3);shot('X2-oddiy');sh('input','keyevent','BACK');time.sleep(2)
-tap('Profile',wait=9);shot('X3-profil');tap('Menu',wait=3);shot('X4-menyu');tap('Profile color',exact=False,wait=4);shot('X5-rang');sh('input','keyevent','BACK');time.sleep(2);shot('X6-orqaga')
+tap('Profile',wait=9);shot('X3-profil');tap('Menu',wait=3);tap('Favorite song',exact=False,wait=4);shot('Z6-sevimli');tap('kuyi',exact=False,wait=6);shot('Z7-profil');tap('kuyi',exact=False,wait=3);shot('Z8-ijro');tap('Menu',wait=3);shot('X4-menyu');tap('Profile color',exact=False,wait=4);shot('X5-rang');sh('input','keyevent','BACK');time.sleep(2);shot('X6-orqaga')
 tap('Settings',wait=3);shot('X7-sozlama');tap('Data and storage',exact=False,wait=4);shot('X8-internet');sh('input','keyevent','BACK');time.sleep(2);tap('Power saving',exact=False,wait=4);shot('X9-quvvat');sh('input','keyevent','BACK');time.sleep(2);tap('My work',exact=False,wait=3);shot('Y1-ijod')
 PY
 timeout 60 adb logcat -d | grep -iE "chromium|AndroidRuntime|antela" > logcat.txt || true

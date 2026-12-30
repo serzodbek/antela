@@ -53,7 +53,7 @@ import java.util.List;
 public class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final String START = "https://" + HOST + "/index.html";
-    private static final int PICK = 1, ASK_WEB = 2, ASK_SHOT = 3, ASK_GEO = 4, ASK_NOTE = 5, ASK_GAL = 6, MIN_WEBVIEW = 123;
+    private static final int PICK = 1, ASK_WEB = 2, ASK_SHOT = 3, ASK_GEO = 4, ASK_NOTE = 5, ASK_GAL = 6, ASK_AUD = 91, MIN_WEBVIEW = 123;
     private static final int SAY = 77;
     private Zip zip;
 
@@ -260,6 +260,7 @@ public class MainActivity extends Activity {
         if (code == ASK_WEB && webAsk != null) { grantWeb(webAsk); webAsk = null; }
         else if (code == ASK_SHOT) { if (has(Manifest.permission.CAMERA)) takeShot(); else answer(null); }
         else if (code == ASK_GAL) js("window.anGal&&anGal(" + (Gallery.state(this) > 0) + ")");
+        else if (code == ASK_AUD) js("window.anAud&&anAud(" + (Gallery.audioState(this) > 0) + ")");
         else if (code == ASK_GEO && geoAsk != null) {
             geoAsk.invoke(geoOrigin, has(Manifest.permission.ACCESS_COARSE_LOCATION), false);
             geoAsk = null;
@@ -576,6 +577,15 @@ public class MainActivity extends Activity {
         /** Emulyator sinovi: serverga ulanmasdan ishlaydi. */
         @JavascriptInterface
         public boolean demo() { return demo; }
+
+        @JavascriptInterface
+        public int audState() { return Gallery.audioState(MainActivity.this); }
+
+        @JavascriptInterface
+        public void audAsk() { runOnUiThread(() -> requestPermissions(new String[]{Gallery.wantsAudio()}, ASK_AUD)); }
+
+        @JavascriptInterface
+        public String songs() { return Gallery.songs(MainActivity.this); }
 
         @JavascriptInterface
         public int galState() { return Gallery.state(MainActivity.this); }
