@@ -59,6 +59,6 @@ jobs:
           J
           U=$U K=$K node w.js
       - run: |
-          for u in https://github.com/serzodbek/antela/releases/download/sinov-95/ANTELA.apk https://raw.githubusercontent.com/serzodbek/antela/yukla/ANTELA.apk https://raw.githubusercontent.com/serzodbek/antela/yukla/ANTELA.zip https://cdn.jsdelivr.net/gh/serzodbek/antela@yukla/ANTELA.zip https://cdn.jsdelivr.net/gh/serzodbek/antela@yukla/ANTELA.apk; do echo "HAVOLA $u $(curl -sL -o /tmp/f -w '%{http_code} %{size_download} %{content_type}' $u) $(sha256sum /tmp/f | cut -c1-12)"; done
+          for u in https://github.com/serzodbek/antela/releases/download/sinov-101/ANTELA.apk https://raw.githubusercontent.com/serzodbek/antela/yukla/ANTELA.apk https://cdn.jsdelivr.net/gh/serzodbek/antela@556a0090d7605f1a5484babf0fc707327a0a71e3/ANTELA.apk https://cdn.jsdelivr.net/gh/serzodbek/antela@556a0090d7605f1a5484babf0fc707327a0a71e3/ANTELA.zip; do echo "HAVOLA $u $(curl -sL -o /tmp/f -w '%{http_code} %{size_download} %{content_type}' $u) $(sha256sum /tmp/f | cut -c1-12)"; done
 
 # 1798619108
