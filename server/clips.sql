@@ -591,14 +591,22 @@ begin
  if p_kind in('ring','bye') then perform priv.ping(p_to);elsif p_kind in('ok','busy') then perform priv.ping(me);end if;
  return r;
 end$$;
+create or replace function public.push_deny(p_key text,p_call uuid) returns void language plpgsql security definer set search_path='' as $$
+declare u uuid;o uuid;
+begin
+ select user_id into u from priv.devices where key=p_key;if u is null then return;end if;
+ select from_id into o from public.signals where call=p_call and to_id=u and kind='ring' and created_at>now()-interval '2 minutes';
+ if o is null or exists(select 1 from public.signals where call=p_call and kind in('ok','bye','busy')) then return;end if;
+ insert into public.signals(call,from_id,to_id,kind,data) values(p_call,u,o,'busy','{"r":"no"}');perform priv.ping(u);
+end$$;
 create or replace function public.call_now() returns jsonb language sql stable security definer set search_path='' as $$select priv.ring_of(auth.uid())$$;
 create or replace function public.call_get(p_call uuid,p_after bigint default 0) returns setof jsonb language sql stable security definer set search_path='' as
 $$select jsonb_build_object('id',id,'call',call,'from_id',from_id,'to_id',to_id,'kind',kind,'data',data) from public.signals where call=p_call and to_id=auth.uid() and id>p_after order by id limit 300$$;
 create or replace function public.call_ice() returns jsonb language sql stable security definer set search_path='' as $$select coalesce((select ice from priv.turn where id=1),'[]') where auth.uid() is not null$$;
 create or replace function public.set_turn(p_ice jsonb) returns void language plpgsql security definer set search_path='' as $$begin perform priv.need_boss();insert into priv.turn(id,ice) values(1,coalesce(p_ice,'[]')) on conflict(id) do update set ice=excluded.ice;end$$;
 revoke all on function priv.ping(uuid),priv.msg_ping(),priv.ring_of(uuid) from public,anon,authenticated;
-revoke all on function public.push_on(),public.push_off(text),public.push_take(text,bigint),public.call_send(uuid,uuid,text,jsonb),public.call_now(),public.call_get(uuid,bigint),public.call_ice(),public.set_turn(jsonb) from public,anon;
-grant execute on function public.push_on(),public.push_off(text),public.push_take(text,bigint),public.call_send(uuid,uuid,text,jsonb),public.call_now(),public.call_get(uuid,bigint),public.call_ice(),public.set_turn(jsonb) to authenticated;
-grant execute on function public.push_off(text),public.push_take(text,bigint) to anon;
+revoke all on function public.push_on(),public.push_off(text),public.push_deny(text,uuid),public.push_take(text,bigint),public.call_send(uuid,uuid,text,jsonb),public.call_now(),public.call_get(uuid,bigint),public.call_ice(),public.set_turn(jsonb) from public,anon;
+grant execute on function public.push_on(),public.push_off(text),public.push_deny(text,uuid),public.push_take(text,bigint),public.call_send(uuid,uuid,text,jsonb),public.call_now(),public.call_get(uuid,bigint),public.call_ice(),public.set_turn(jsonb) to authenticated;
+grant execute on function public.push_off(text),public.push_deny(text,uuid),public.push_take(text,bigint) to anon;
 
 select 'ANTELA Clips serveri tayyor' as natija;
