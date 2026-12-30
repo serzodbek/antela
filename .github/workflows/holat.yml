@@ -42,3 +42,7 @@ jobs:
           q panel '{}'; q people '{}'; q person "{\"p_user\":\"$Z\"}"; q set_limit "{\"p_user\":\"$Z\",\"p_days\":1}"; q notify '{"p_text":"x"}'; q pulse '{"p_after":0}'; q gone_of "{\"p_ids\":[\"$Z\"]}"
           q chat_state "{\"p_chat\":\"$Z\"}"; q put_invite "{\"p_chat\":\"$Z\",\"p_code\":\"ABCDEFGHJK\"}"; q set_pins "{\"p_chat\":\"$Z\",\"p_ids\":[]}"; q give_chat "{\"p_chat\":\"$Z\",\"p_user\":\"$Z\"}"; q join_chat "{\"p_chat\":\"$Z\",\"p_code\":null,\"p_note\":null}"; q yoq_funksiya '{}'
           for c in profiles?select=gone chats?select=num limits?select=user_id notices?select=id tickets?select=id admin_log?select=id yoq_jadval?select=id; do echo "PANEL $c: $(curl -s -w ' [%{http_code}]' "$U/rest/v1/$c&limit=1" -H "apikey: $K" | cut -c1-200)"; done
+      - run: |
+          U=https://pzanvwdxufezupzhsuaz.supabase.co; K=sb_publishable_FnZDJiFbuelWJ5lktxfjWQ_WRFrePGU
+          for f in 'set_look {"p_look":{}}' 'my_stats {}' 'push_take {"p_key":"yoq"}' 'call_now {}' 'yoq_funksiya {}'; do set -- $f; echo "YANGI3 $1: $(curl -s -w ' [%{http_code}]' -X POST $U/rest/v1/rpc/$1 -H "apikey: $K" -H 'Content-Type: application/json' -d "$2" | cut -c1-220)"; done
+          echo "MODEL $(curl -sI -H 'Origin: https://appassets.androidplatform.net' https://raw.githubusercontent.com/serzodbek/antela/modellar/uz.tzf.gz | grep -i 'HTTP\|length\|allow-origin' | tr -d '\r' | tr '\n' ' ')"
