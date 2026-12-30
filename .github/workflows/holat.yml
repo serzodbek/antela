@@ -46,3 +46,15 @@ jobs:
           U=https://pzanvwdxufezupzhsuaz.supabase.co; K=sb_publishable_FnZDJiFbuelWJ5lktxfjWQ_WRFrePGU
           for f in 'set_look {"p_look":{}}' 'my_stats {}' 'push_take {"p_key":"yoq"}' 'call_now {}' 'yoq_funksiya {}'; do set -- $f; echo "YANGI3 $1: $(curl -s -w ' [%{http_code}]' -X POST $U/rest/v1/rpc/$1 -H "apikey: $K" -H 'Content-Type: application/json' -d "$2" | cut -c1-220)"; done
           echo "MODEL $(curl -sI -H 'Origin: https://appassets.androidplatform.net' https://raw.githubusercontent.com/serzodbek/antela/modellar/uz.tzf.gz | grep -i 'HTTP\|length\|allow-origin' | tr -d '\r' | tr '\n' ' ')"
+# 1798618772
+      - run: |
+          U=https://pzanvwdxufezupzhsuaz.supabase.co; K=sb_publishable_FnZDJiFbuelWJ5lktxfjWQ_WRFrePGU; Z=00000000-0000-0000-0000-000000000000
+          q(){ echo "QONG $1: $(curl -s -w ' [%{http_code}]' -X POST $U/rest/v1/rpc/$1 -H "apikey: $K" -H 'Content-Type: application/json' -d "$2" | cut -c1-200)"; }
+          q push_on '{}'; q push_take '{"p_key":"yoq"}'; q push_deny "{\"p_key\":\"yoq\",\"p_call\":\"$Z\"}"; q call_send "{\"p_call\":\"$Z\",\"p_to\":\"$Z\",\"p_kind\":\"ring\"}"; q call_now '{}'; q call_get "{\"p_call\":\"$Z\"}"; q call_ice '{}'
+          echo "QONG signals: $(curl -s -w ' [%{http_code}]' "$U/rest/v1/signals?select=id&limit=1" -H "apikey: $K" | cut -c1-200)"
+          mkdir -p /tmp/w && cd /tmp/w && npm init -y >/dev/null && npm i ws >/dev/null 2>&1; cat > w.js <<'J'
+          const W=require('ws'),w=new W(`${process.env.U}/realtime/v1/websocket?apikey=${process.env.K}&vsn=1.0.0`.replace('https','wss'));
+          w.on('open',()=>w.send(JSON.stringify({topic:'realtime:p:sinov',event:'phx_join',payload:{config:{broadcast:{self:false},presence:{key:''},postgres_changes:[],private:false}},ref:'1',join_ref:'1'})));
+          w.on('message',m=>{console.log('QONG kanal: '+String(m).slice(0,200));process.exit()});w.on('error',e=>{console.log('QONG kanal xato '+e.message);process.exit()});setTimeout(()=>{console.log('QONG kanal javobsiz');process.exit()},15000);
+          J
+          U=$U K=$K node w.js
