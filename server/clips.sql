@@ -536,14 +536,151 @@ alter table priv.devices enable row level security;alter table priv.turn enable 
 alter table public.signals enable row level security;revoke all on public.signals from public,anon,authenticated;grant select on public.signals to authenticated;
 drop policy if exists antela_sig on public.signals;create policy antela_sig on public.signals for select to authenticated using(to_id=(select auth.uid()));
 do $$begin if exists(select 1 from pg_publication where pubname='supabase_realtime') and not exists(select 1 from pg_publication_tables where pubname='supabase_realtime' and tablename='signals') then alter publication supabase_realtime add table public.signals;end if;end$$;
--- telefonga “yangilik bor” degan bo‘sh turtki: ichida xabar matni yo‘q
-create or replace function priv.ping(u uuid) returns void language plpgsql security definer set search_path='' as $$
-declare d record;
+-- ===== Google (Firebase) orqali uyg‘otish =====
+-- Google’ga faqat bo‘sh “uyg‘on” signali ketadi, xabar matni ketmaydi. Kalit Supabase Vault ichida shifrlangan turadi.
+do $$begin create extension if not exists pg_net;exception when others then null;end$$;
+do $$begin create extension if not exists pg_cron;exception when others then null;end$$;
+do $$begin create extension if not exists supabase_vault cascade;exception when others then null;end$$;
+alter table priv.devices add column if not exists fcm text,add column if not exists fok boolean not null default false,add column if not exists ft timestamptz;
+create table if not exists priv.fcm(id int primary key default 1 check(id=1),project text,email text,tok text,until timestamptz,req bigint,req_at timestamptz,try_at timestamptz not null default now(),err text,base text not null default 'https://fcm.googleapis.com',turl text not null default 'https://oauth2.googleapis.com/token');
+insert into priv.fcm(id) values(1) on conflict do nothing;
+create table if not exists priv.fcm_q(id bigint generated always as identity primary key,key text not null,k text not null,at timestamptz not null default now());
+create table if not exists priv.fcm_sent(req bigint primary key,key text not null,at timestamptz not null default now());
+alter table priv.fcm enable row level security;alter table priv.fcm_q enable row level security;alter table priv.fcm_sent enable row level security;
+revoke all on priv.fcm,priv.fcm_q,priv.fcm_sent from public,anon,authenticated;
+create or replace function priv.b64u(b bytea) returns text language sql immutable set search_path='' as $$select rtrim(translate(encode(b,'base64'),E'+/\n','-_'),'=')$$;
+create or replace function priv.b2n(b bytea) returns numeric language plpgsql immutable set search_path='' as $$
+declare h text:=encode(b,'hex');r numeric:=0;i int;
 begin
- for d in select key from priv.devices where user_id=u and at>now()-interval '30 days' loop
-  begin perform realtime.send('{}'::jsonb,'n','p:'||md5(d.key||':antela'),false);exception when others then null;end;
+ h:=repeat('0',(8-length(h)%8)%8)||h;
+ for i in 0..length(h)/8-1 loop r:=r*4294967296+('x'||substr(h,i*8+1,8))::bit(32)::bigint;end loop;return r;
+end$$;
+create or replace function priv.n2b(n numeric,len int) returns bytea language plpgsql immutable set search_path='' as $$
+declare h text:='';x numeric:=n;
+begin
+ while x>0 loop h:=lpad(to_hex((x%4294967296)::bigint),8,'0')||h;x:=div(x,4294967296);end loop;
+ return decode(right(lpad(h,greatest(len*2,length(h)),'0'),len*2),'hex');
+end$$;
+create or replace function priv.powm(b numeric,e bytea,m numeric) returns numeric language plpgsql immutable set search_path='' as $$
+declare t numeric[]:=array[1::numeric];r numeric:=1;h text:=encode(e,'hex');i int;j int;
+begin
+ for i in 1..15 loop t:=t||((t[i]*(b%m))%m);end loop;
+ for i in 1..length(h) loop
+  if r<>1 then for j in 1..4 loop r:=(r*r)%m;end loop;end if;
+  j:=strpos('0123456789abcdef',substr(h,i,1));if j>1 then r:=(r*t[j])%m;end if;
+ end loop;return r;
+end$$;
+-- PKCS#8 kalitdan RSA sonlari: [versiya,n,e,d,p,q,dp,dq,qinv]
+create or replace function priv.rsa_parts(pem text) returns bytea[] language plpgsql immutable set search_path='' as $$
+declare b bytea:=decode(regexp_replace(regexp_replace(pem,'-----[^-]+-----','','g'),'\s','','g'),'base64');p int:=0;l int;c int;s int;i int;r bytea[]:='{}';
+begin
+ for s in 1..14 loop
+  l:=get_byte(b,p+1);p:=p+2;
+  if l>127 then c:=l-128;l:=0;for i in 1..c loop l:=l*256+get_byte(b,p);p:=p+1;end loop;end if;
+  -- 1: umumiy, 4: o‘ram, 5: kalit (ichiga kiriladi); 2, 3: o‘tkazib yuboriladi
+  if s in(2,3) then p:=p+l;elsif s>5 then r:=r||substr(b,p+1,l);p:=p+l;end if;
+ end loop;return r;
+end$$;
+create or replace function priv.rs256(msg text,pem text) returns bytea language plpgsql immutable set search_path='' as $$
+declare k bytea[]:=priv.rsa_parts(pem);n numeric:=priv.b2n(k[2]);p numeric:=priv.b2n(k[5]);q numeric:=priv.b2n(k[6]);len int:=length(k[2])-case when get_byte(k[2],0)=0 then 1 else 0 end;c numeric;a numeric;z numeric;h bytea;
+begin
+ h:=decode('3031300d060960864801650304020105000420','hex')||sha256(convert_to(msg,'UTF8'));
+ c:=priv.b2n(decode('0001'||repeat('ff',len-3-length(h))||'00','hex')||h);
+ a:=priv.powm(c,k[7],p);z:=priv.powm(c,k[8],q);
+ return priv.n2b(z+((((a-z)%p+p)*priv.b2n(k[9]))%p)*q,len);
+end$$;
+create or replace function priv.fcm_key() returns jsonb language plpgsql stable security definer set search_path='' as $$
+declare r text;
+begin
+ if to_regnamespace('vault') is null then return null;end if;
+ execute 'select decrypted_secret from vault.decrypted_secrets where name=''antela_fcm'' limit 1' into r;return r::jsonb;
+exception when others then return null;
+end$$;
+create or replace function priv.fcm_send(p_key text,p_k text) returns void language plpgsql security definer set search_path='' as $$
+declare f priv.fcm;d text;r bigint;
+begin
+ select * into f from priv.fcm where id=1;select fcm into d from priv.devices where key=p_key;if d is null or f.tok is null then return;end if;
+ r:=net.http_post(url:=f.base||'/v1/projects/'||f.project||'/messages:send',body:=jsonb_build_object('message',jsonb_build_object('token',d,'data',jsonb_build_object('k',p_k),'android',jsonb_build_object('priority','HIGH','ttl',case when p_k in('r','b','t') then '45s' else '86400s' end))),headers:=jsonb_build_object('Content-Type','application/json','Authorization','Bearer '||f.tok),timeout_milliseconds:=10000);
+ insert into priv.fcm_sent(req,key) values(r,p_key) on conflict do nothing;
+end$$;
+-- har daqiqada: ruxsatnomani yangilab turadi, kutib qolganlarni yuboradi, o‘chib ketgan telefonlarni tozalaydi
+create or replace function priv.fcm_tick() returns void language plpgsql security definer set search_path='' as $$
+declare f priv.fcm;s jsonb;x record;t bigint:=extract(epoch from now())::bigint;j text;
+begin
+ select * into f from priv.fcm where id=1 for update skip locked;if f.id is null or f.project is null then return;end if;
+ if f.req is not null then
+  select status_code c,content b,error_msg e into x from net._http_response where id=f.req;
+  if found then
+   if x.c=200 then f.tok:=x.b::jsonb->>'access_token';f.until:=now()+make_interval(secs=>coalesce((x.b::jsonb->>'expires_in')::int,3600)-60);f.err:=null;
+   else f.err:=left(coalesce(x.c::text||' ','')||coalesce(x.b,x.e,''),300);f.try_at:=now()+interval '2 minutes';end if;
+   f.req:=null;
+  elsif f.req_at<now()-interval '1 minute' then f.req:=null;end if;
+ end if;
+ for x in select q.req,q.key,r.status_code c,r.content b from priv.fcm_sent q join net._http_response r on r.id=q.req loop
+  if x.c in(403,404) and x.b~'UNREGISTERED|SENDER_ID_MISMATCH|NOT_FOUND' then update priv.devices set fcm=null,fok=false where key=x.key;
+  elsif x.c=401 then f.until:=null;elsif x.c is distinct from 200 then f.err:=left(coalesce(x.c::text||' ','')||coalesce(x.b,''),300);end if;
+  delete from priv.fcm_sent where req=x.req;
+ end loop;
+ delete from priv.fcm_sent where at<now()-interval '15 minutes';
+ if f.req is null and f.try_at<=now() and (f.until is null or f.until<now()+interval '10 minutes') then
+  s:=priv.fcm_key();
+  if s is not null then
+   j:=priv.b64u(convert_to('{"alg":"RS256","typ":"JWT"}','UTF8'))||'.'||priv.b64u(convert_to(jsonb_build_object('iss',s->>'client_email','scope','https://www.googleapis.com/auth/firebase.messaging','aud','https://oauth2.googleapis.com/token','iat',t-30,'exp',t+3500)::text,'UTF8'));
+   j:=j||'.'||priv.b64u(priv.rs256(j,s->>'private_key'));
+   f.req:=net.http_post(url:=f.turl,body:=jsonb_build_object('grant_type','urn:ietf:params:oauth:grant-type:jwt-bearer','assertion',j),headers:='{"Content-Type":"application/json"}'::jsonb,timeout_milliseconds:=10000);f.req_at:=now();
+  end if;
+ end if;
+ update priv.fcm set tok=f.tok,until=f.until,req=f.req,req_at=f.req_at,try_at=f.try_at,err=f.err where id=1;
+ delete from priv.fcm_q where at<now()-interval '1 day';
+ if f.until>now() then for x in with d as(delete from priv.fcm_q where id in(select id from priv.fcm_q order by id limit 500) returning key,k) select distinct key,k from d loop perform priv.fcm_send(x.key,x.k);end loop;end if;
+ if extract(minute from now())=7 then begin delete from cron.job_run_details where end_time<now()-interval '6 hours';exception when others then null;end;end if;
+end$$;
+drop function if exists priv.ping(uuid);
+-- telefonga “yangilik bor” degan bo‘sh turtki: ichida xabar matni yo‘q. m: xabar, r: jiringlash, b: qo‘ng‘iroq tugadi
+create or replace function priv.ping(u uuid,p_k text default 'm') returns void language plpgsql security definer set search_path='' as $$
+declare d record;g boolean;c boolean;
+begin
+ select until>now(),project is not null into g,c from priv.fcm where id=1;
+ for d in select key,fcm,fok from priv.devices where user_id=u and (fok or at>now()-interval '30 days') loop
+  if d.fcm is not null and c then
+   begin if g then perform priv.fcm_send(d.key,p_k);elsif p_k='m' then insert into priv.fcm_q(key,k) values(d.key,p_k);end if;exception when others then null;end;
+  end if;
+  if d.fcm is null or not d.fok or g is not true then begin perform realtime.send('{}'::jsonb,'n','p:'||md5(d.key||':antela'),false);exception when others then null;end;end if;
  end loop;
 end$$;
+-- telefon o‘z Google manzilini aytadi; p_ok: sinov signali yetib keldi, endi doimiy aloqa kerak emas
+create or replace function public.push_fcm(p_key text,p_token text,p_ok boolean default false) returns jsonb language plpgsql security definer set search_path='' as $$
+declare d priv.devices;g boolean;t text:=nullif(p_token,'');
+begin
+ select * into d from priv.devices where key=p_key for update;if d.key is null then return null;end if;
+ if t is not null and (length(t)>1000 or t!~'^[A-Za-z0-9_:.-]{20,}$') then raise exception 'denied';end if;
+ begin perform priv.fcm_tick();exception when others then null;end;
+ select until>now() into g from priv.fcm where id=1;g:=coalesce(g,false);
+ update priv.devices set fcm=t,fok=coalesce(p_ok,false) and t is not null and g,at=now() where key=p_key;
+ if g and t is not null and not coalesce(p_ok,false) and (d.ft is null or d.ft<now()-interval '15 seconds') then update priv.devices set ft=now() where key=p_key;perform priv.fcm_send(p_key,'t');end if;
+ return jsonb_build_object('on',g);
+end$$;
+create or replace function public.fcm_state() returns jsonb language plpgsql security definer set search_path='' as $$
+begin
+ perform priv.need_boss();begin perform priv.fcm_tick();exception when others then update priv.fcm set err=left(sqlerrm,300) where id=1;end;
+ return(select jsonb_build_object('set',project is not null,'on',coalesce(until>now(),false),'err',err,'project',project,'phones',(select count(distinct fcm) from priv.devices where fok),'all',(select count(*) from priv.devices where at>now()-interval '30 days'),'cron',to_regnamespace('cron') is not null and to_regnamespace('net') is not null) from priv.fcm where id=1);
+end$$;
+create or replace function public.set_fcm(p_json text) returns jsonb language plpgsql security definer set search_path='' as $$
+declare j jsonb;i uuid;
+begin
+ perform priv.need_boss();
+ begin j:=p_json::jsonb;exception when others then raise exception 'bad_key';end;
+ if j->>'type' is distinct from 'service_account' or coalesce(j->>'project_id','')!~'^[a-z0-9-]{4,40}$' or coalesce(j->>'client_email','')='' or coalesce(j->>'private_key','')!~'BEGIN PRIVATE KEY' then raise exception 'bad_key';end if;
+ begin perform priv.rs256('sinov',j->>'private_key');exception when others then raise exception 'bad_key';end;
+ execute 'select id from vault.secrets where name=''antela_fcm''' into i;
+ if i is null then execute 'select vault.create_secret($1,''antela_fcm'',''Firebase'')' using j::text;else execute 'select vault.update_secret($1,$2)' using i,j::text;end if;
+ update priv.fcm set project=j->>'project_id',email=j->>'client_email',tok=null,until=null,req=null,err=null,try_at=now() where id=1;
+ return public.fcm_state();
+end$$;
+do $$begin perform cron.schedule('antela-fcm','* * * * *','select priv.fcm_tick()');exception when others then null;end$$;
+revoke all on function priv.b64u(bytea),priv.b2n(bytea),priv.n2b(numeric,int),priv.powm(numeric,bytea,numeric),priv.rsa_parts(text),priv.rs256(text,text),priv.fcm_key(),priv.fcm_send(text,text),priv.fcm_tick() from public,anon,authenticated;
+revoke all on function public.push_fcm(text,text,boolean),public.fcm_state(),public.set_fcm(text) from public,anon;
+grant execute on function public.push_fcm(text,text,boolean) to anon,authenticated;grant execute on function public.fcm_state(),public.set_fcm(text) to authenticated;
 create or replace function priv.msg_ping() returns trigger language plpgsql security definer set search_path='' as $$
 declare u uuid;
 begin
@@ -556,7 +693,7 @@ create or replace function public.push_on() returns text language plpgsql securi
 declare k text;
 begin
  if auth.uid() is null then raise exception 'denied';end if;
- delete from priv.devices where at<now()-interval '60 days' or key in(select key from priv.devices where user_id=auth.uid() order by at desc offset 4);
+ delete from priv.devices where at<now()-interval '60 days' and not fok or key in(select key from priv.devices where user_id=auth.uid() order by at desc offset 4);
  k:=replace(gen_random_uuid()::text||gen_random_uuid()::text,'-','');insert into priv.devices(key,user_id) values(k,auth.uid());return k;
 end$$;
 create or replace function public.push_off(p_key text) returns void language sql security definer set search_path='' as $$delete from priv.devices where key=p_key$$;
@@ -584,7 +721,7 @@ end$$;
 create or replace function priv.note_ping() returns trigger language plpgsql security definer set search_path='' as $$
 declare u uuid;
 begin
- for u in select distinct d.user_id from priv.devices d where (new.user_id is null or d.user_id=new.user_id) and d.at>now()-interval '30 days' limit 3000 loop perform priv.ping(u);end loop;return null;
+ for u in select distinct d.user_id from priv.devices d where (new.user_id is null or d.user_id=new.user_id) and (d.fok or d.at>now()-interval '30 days') limit 3000 loop perform priv.ping(u);end loop;return null;
 end$$;
 drop trigger if exists antela_note_ping on public.notices;create trigger antela_note_ping after insert on public.notices for each row execute function priv.note_ping();
 create or replace function public.call_send(p_call uuid,p_to uuid,p_kind text,p_data jsonb default '{}') returns bigint language plpgsql security definer set search_path='' as $$
@@ -601,7 +738,7 @@ begin
  elsif (select count(*) from public.signals where call=p_call and from_id=me)>400 then raise exception 'too_fast';end if;
  delete from public.signals where created_at<now()-interval '6 hours';
  insert into public.signals(call,from_id,to_id,kind,data) values(p_call,me,p_to,p_kind,coalesce(p_data,'{}')) returning id into r;
- if p_kind in('ring','bye') then perform priv.ping(p_to);elsif p_kind in('ok','busy') then perform priv.ping(me);end if;
+ if p_kind in('ring','bye') then perform priv.ping(p_to,case p_kind when 'ring' then 'r' else 'b' end);elsif p_kind in('ok','busy') then perform priv.ping(me);end if;
  return r;
 end$$;
 create or replace function public.push_deny(p_key text,p_call uuid) returns void language plpgsql security definer set search_path='' as $$
@@ -617,7 +754,7 @@ create or replace function public.call_get(p_call uuid,p_after bigint default 0)
 $$select jsonb_build_object('id',id,'call',call,'from_id',from_id,'to_id',to_id,'kind',kind,'data',data) from public.signals where call=p_call and to_id=auth.uid() and id>p_after order by id limit 300$$;
 create or replace function public.call_ice() returns jsonb language sql stable security definer set search_path='' as $$select coalesce((select ice from priv.turn where id=1),'[]') where auth.uid() is not null$$;
 create or replace function public.set_turn(p_ice jsonb) returns void language plpgsql security definer set search_path='' as $$begin perform priv.need_boss();insert into priv.turn(id,ice) values(1,coalesce(p_ice,'[]')) on conflict(id) do update set ice=excluded.ice;end$$;
-revoke all on function priv.ping(uuid),priv.msg_ping(),priv.note_ping(),priv.ring_of(uuid) from public,anon,authenticated;
+revoke all on function priv.ping(uuid,text),priv.msg_ping(),priv.note_ping(),priv.ring_of(uuid) from public,anon,authenticated;
 revoke all on function public.push_on(),public.push_off(text),public.push_deny(text,uuid),public.push_take(text,bigint),public.push_notes(text,bigint),public.call_send(uuid,uuid,text,jsonb),public.call_now(),public.call_get(uuid,bigint),public.call_ice(),public.set_turn(jsonb) from public,anon;
 grant execute on function public.push_on(),public.push_off(text),public.push_deny(text,uuid),public.push_take(text,bigint),public.push_notes(text,bigint),public.call_send(uuid,uuid,text,jsonb),public.call_now(),public.call_get(uuid,bigint),public.call_ice(),public.set_turn(jsonb) to authenticated;
 grant execute on function public.push_off(text),public.push_deny(text,uuid),public.push_take(text,bigint),public.push_notes(text,bigint) to anon;
