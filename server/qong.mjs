@@ -8,7 +8,7 @@ const mk=async n=>{const c=createClient(URL,AK,O),e=n+Date.now()+'@test.uz',{dat
 const A=await mk('Alisher'),B=await mk('Barno'),C=await mk('Chaqqon'),an=createClient(URL,AK,O);an.R=R(an);
 const pc=await A.R('open_private',{p_user:B.id});
 // umumiy guruhlar va kontakt ismi
-{const g=await A.R('create_chat',{p_kind:'g',p_title:'Umumiy',p_users:[B.id]}),gi=g?.id||g;T('umumiy guruh',(await A.R('common_groups',{p_user:B.id})).includes(gi)&&(await B.R('common_groups',{p_user:A.id})).includes(gi),g);T('begonaga ko‘rinmaydi',!(await C.R('common_groups',{p_user:A.id})).includes(gi)&&!!(await an.R('common_groups',{p_user:A.id})).err);
+{await A.R('set_contact',{p_user:B.id,p_on:true});const g=await A.R('create_chat',{p_kind:'g',p_title:'Umumiy',p_users:[B.id]}),gi=g?.id||g;T('umumiy guruh',(await A.R('common_groups',{p_user:B.id})).includes(gi)&&(await B.R('common_groups',{p_user:A.id})).includes(gi),g);T('begonaga ko‘rinmaydi',!(await C.R('common_groups',{p_user:A.id})).includes(gi)&&!!(await an.R('common_groups',{p_user:A.id})).err);
 await B.R('set_contact',{p_user:C.id,p_on:true,p_name:'Chaqqon do‘stim'});let k=(await B.R('my_state')).contacts.find(x=>x.id===C.id);T('kontakt ismi',k?.as==='Chaqqon do‘stim'&&k.name==='Chaqqon',k);await B.R('set_contact',{p_user:C.id,p_on:true,p_name:null});k=(await B.R('my_state')).contacts.find(x=>x.id===C.id);T('ism olindi',!!k&&!k.as,k);await B.R('set_contact',{p_user:C.id,p_on:false});T('kontakt o‘chdi',!(await B.R('my_state')).contacts.some(x=>x.id===C.id))}
 const k=await B.R('push_on');T('kalit',typeof k==='string'&&k.length===64,k);T('kirmagan kalit ololmaydi',!!(await an.R('push_on')).err);
 let t=await an.R('push_take',{p_key:k});T('boshlanish',t.items.length===0&&t.ring===null,t);const l0=t.last;
