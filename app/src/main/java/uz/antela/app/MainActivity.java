@@ -133,6 +133,8 @@ public class MainActivity extends Activity {
             if (m.find()) return "~|~j|" + m.group(1);
             m = java.util.regex.Pattern.compile("^(?:antela://post/|https://antela\\.me/p/)([0-9a-f-]{36})/?$").matcher(s);
             if (m.find()) return "~|~p|" + m.group(1);
+            m = java.util.regex.Pattern.compile("^https://antela\\.me/([1-9][0-9]{0,11})/?$").matcher(s);
+            if (m.find()) return "~|~u|" + m.group(1);
         }
         return i.getStringExtra("chat");
     }
