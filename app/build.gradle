@@ -5,6 +5,7 @@ android {
     defaultConfig {
         applicationId 'uz.antela.app'
         minSdk 26
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64' }
         targetSdk 36
         versionCode ((System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int)
         versionName '0.1-test.' + (System.getenv('GITHUB_RUN_NUMBER') ?: '1')
@@ -15,11 +16,13 @@ android {
     }
     buildTypes { release { minifyEnabled true; shrinkResources true; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'qoida.pro'; signingConfig signingConfigs.sinov } }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    packaging { jniLibs { useLegacyPackaging true } }
     lint { abortOnError false; checkReleaseBuilds false }
 }
 dependencies {
     implementation 'androidx.media3:media3-transformer:1.8.0'
     implementation 'androidx.media3:media3-effect:1.8.0'
     implementation 'androidx.media3:media3-common:1.8.0'
+    implementation 'com.google.mlkit:segmentation-selfie:16.0.0-beta6'
     implementation 'com.google.firebase:firebase-messaging:25.0.1'
 }

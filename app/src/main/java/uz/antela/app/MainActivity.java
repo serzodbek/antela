@@ -53,7 +53,7 @@ import java.util.List;
 public class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final String START = "https://" + HOST + "/index.html";
-    private static final int PICK = 1, ASK_WEB = 2, ASK_SHOT = 3, ASK_GEO = 4, ASK_NOTE = 5, ASK_GAL = 6, ASK_AUD = 91, MIN_WEBVIEW = 123;
+    private static final int PICK = 1, ASK_WEB = 2, ASK_SHOT = 3, ASK_GEO = 4, ASK_NOTE = 5, ASK_GAL = 6, ASK_AUD = 91, ASK_SAVE = 92, MIN_WEBVIEW = 123;
     private static final int SAY = 77;
     private Zip zip;
 
@@ -293,6 +293,7 @@ public class MainActivity extends Activity {
         if (code == ASK_WEB && webAsk != null) { grantWeb(webAsk); webAsk = null; }
         else if (code == ASK_SHOT) { if (has(Manifest.permission.CAMERA)) takeShot(); else answer(null); }
         else if (code == ASK_GAL) js("window.anGal&&anGal(" + (Gallery.state(this) > 0) + ")");
+        else if (code == ASK_SAVE) js("window.gPm5&&gPm5(" + Saqla.can(this) + ")");
         else if (code == ASK_AUD) js("window.anAud&&anAud(" + (Gallery.audioState(this) > 0) + ")");
         else if (code == ASK_GEO && geoAsk != null) {
             geoAsk.invoke(geoOrigin, has(Manifest.permission.ACCESS_COARSE_LOCATION), false);
@@ -453,25 +454,40 @@ public class MainActivity extends Activity {
 
     /** Sahifa chaqiradigan ikki amal: faylni saqlash va panel rangini moslash. */
     private final class Bridge {
+        /** Eski chaqiruv: kichik faylni birdan saqlaydi. */
         @JavascriptInterface
         public boolean save(String name, String mime, String b64) {
-            String n = name.replaceAll("[^A-Za-z0-9._-]", "_");
-            byte[] d = Base64.decode(b64, Base64.DEFAULT);
-            boolean img = mime.startsWith("image/");
-            try {
-                if (Build.VERSION.SDK_INT < 29) {
-                    try (OutputStream o = new FileOutputStream(new File(getExternalFilesDir(null), n))) { o.write(d); }
-                    return true;
-                }
-                ContentValues c = new ContentValues();
-                c.put(MediaStore.MediaColumns.DISPLAY_NAME, n);
-                c.put(MediaStore.MediaColumns.MIME_TYPE, mime);
-                c.put(MediaStore.MediaColumns.RELATIVE_PATH, (img ? Environment.DIRECTORY_PICTURES : Environment.DIRECTORY_DOWNLOADS) + "/ANTELA");
-                Uri u = getContentResolver().insert(img ? MediaStore.Images.Media.EXTERNAL_CONTENT_URI : MediaStore.Downloads.EXTERNAL_CONTENT_URI, c);
-                if (u == null) return false;
-                try (OutputStream o = getContentResolver().openOutputStream(u)) { o.write(d); }
-                return true;
-            } catch (IOException | RuntimeException e) { return false; }
+            String h = gOpen(name, mime);
+            if (h.startsWith("!")) return false;
+            boolean ok = "ok".equals(gPut(h, b64));
+            return gEnd(h, ok) && ok;
+        }
+
+        /** Galereyaga saqlash: ochish, bo‘laklab yozish, tugatish. “!ask” — Android 8-9 da ruxsat kerak. */
+        @JavascriptInterface
+        public String gOpen(String name, String mime) { return Saqla.open(MainActivity.this, name, mime); }
+
+        @JavascriptInterface
+        public String gPut(String h, String b64) { return Saqla.put(h, b64); }
+
+        @JavascriptInterface
+        public boolean gEnd(String h, boolean ok) { return Saqla.end(MainActivity.this, h, ok); }
+
+        @JavascriptInterface
+        public boolean gOk() { return Saqla.can(MainActivity.this); }
+
+        @JavascriptInterface
+        public void gAsk() {
+            runOnUiThread(() -> {
+                if (Saqla.can(MainActivity.this)) js("window.gPm5&&gPm5(true)");
+                else requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, ASK_SAVE);
+            });
+        }
+
+        /** Video qo‘ng‘iroq: odam shaklini telefonning o‘zida ajratadi, rasm hech qayerga ketmaydi. */
+        @JavascriptInterface
+        public void seg(int id, String jpg) {
+            Shakl.run(jpg, (w, h, m) -> runOnUiThread(() -> js("window.seg5&&seg5(" + id + "," + w + "," + h + ",'" + m + "')")));
         }
 
         @JavascriptInterface
