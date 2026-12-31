@@ -27,5 +27,8 @@ await A.R('call_send',{p_call:q,p_to:B.id,p_kind:'ice',p_data:{c:[1]}});T('kechi
 T('uzun signal',!!(await A.R('call_send',{p_call:q,p_to:B.id,p_kind:'ice',p_data:{x:'a'.repeat(25000)}})).err);
 let n=0;for(let i=0;i<8;i++)if((await A.R('call_send',{p_call:U(),p_to:B.id,p_kind:'ring'})).err)n++;T('bezovta qilish cheklangan',n>=2,n);
 await B.R('set_block',{p_user:A.id,p_on:true});T('bloklangan qo‘ng‘iroq qilolmaydi',!!(await A.R('call_send',{p_call:q,p_to:B.id,p_kind:'ice'})).err);
+// umumiy guruhlar va kontakt ismi
+{const g=await A.R('create_chat',{p_kind:'g',p_title:'Umumiy',p_users:[C.id]}),gi=g?.id||g;T('umumiy guruh',(await A.R('common_groups',{p_user:C.id})).includes(gi)&&(await C.R('common_groups',{p_user:A.id})).includes(gi),g);T('begonaga ko‘rinmaydi',!(await B.R('common_groups',{p_user:A.id})).includes(gi)&&!!(await an.R('common_groups',{p_user:A.id})).err);
+await B.R('set_contact',{p_user:C.id,p_on:true,p_name:'Chaqqon do‘stim'});let k=(await B.R('my_state')).contacts.find(x=>x.id===C.id);T('kontakt ismi',k?.as==='Chaqqon do‘stim'&&k.name==='Chaqqon',k);await B.R('set_contact',{p_user:C.id,p_on:true,p_name:null});k=(await B.R('my_state')).contacts.find(x=>x.id===C.id);T('ism olindi',!!k&&!k.as,k);await B.R('set_contact',{p_user:C.id,p_on:false});T('kontakt o‘chdi',!(await B.R('my_state')).contacts.some(x=>x.id===C.id))}
 T('TURN begonaga yopiq',!!(await A.R('set_turn',{p_ice:[]})).err);T('ice',Array.isArray(await A.R('call_ice')));await an.R('push_off',{p_key:k});T('o‘chdi',(await an.R('push_take',{p_key:k,p_after:0}))===null);
 console.log(bad?`JAMI ${bad} XATO`:'QONG HAMMASI TOZA');process.exit(bad?1:0);

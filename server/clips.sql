@@ -759,6 +759,11 @@ revoke all on function public.push_on(),public.push_off(text),public.push_deny(t
 grant execute on function public.push_on(),public.push_off(text),public.push_deny(text,uuid),public.push_take(text,bigint),public.push_notes(text,bigint),public.call_send(uuid,uuid,text,jsonb),public.call_now(),public.call_get(uuid,bigint),public.call_ice(),public.set_turn(jsonb) to authenticated;
 grant execute on function public.push_off(text),public.push_deny(text,uuid),public.push_take(text,bigint),public.push_notes(text,bigint) to anon;
 
+-- ikkalamiz ham a’zo bo‘lgan guruhlar (faqat men ham ichida bo‘lganlari qaytadi)
+create or replace function public.common_groups(p_user uuid) returns jsonb language sql stable security definer set search_path='' as
+$$select coalesce(jsonb_agg(h.id order by h.last_at desc),'[]'::jsonb) from public.members a join public.members b on b.chat_id=a.chat_id and b.user_id=p_user and b.role in('owner','admin','member') join public.chats h on h.id=a.chat_id and h.kind='g' and not h.deleted where a.user_id=auth.uid() and a.role in('owner','admin','member') and p_user<>auth.uid()$$;
+revoke all on function public.common_groups(uuid) from public,anon;grant execute on function public.common_groups(uuid) to authenticated;
+
 -- ===== Hikoyalar: 24 soat turadi =====
 create table if not exists public.stories(id uuid primary key, owner uuid not null references public.profiles on delete cascade, data jsonb not null default '{}', files text[] not null default '{}', vis text not null default 'all' check(vis in('all','con','sel')), sel uuid[] not null default '{}', created_at timestamptz not null default now());
 create table if not exists public.story_views(story_id uuid references public.stories on delete cascade, user_id uuid references public.profiles on delete cascade, emoji text, at timestamptz not null default now(), primary key(story_id,user_id));
