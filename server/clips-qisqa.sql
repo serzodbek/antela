@@ -1,8 +1,8 @@
 create extension if not exists http with schema extensions;
 do $x$ declare t text; begin
 perform extensions.http_set_curlopt('CURLOPT_TIMEOUT_MS','25000');
-select content into t from extensions.http_get('https://raw.githubusercontent.com/serzodbek/antela/0f083b50e169587c375c29e472acf2212fc206eb/server/clips.sql');
-if md5(t)<>'2186a22950807066eb357ea6651fbe3f' then raise exception 'Fayl yuklanmadi, qayta Run bosing'; end if;
+select content into t from extensions.http_get('https://raw.githubusercontent.com/serzodbek/antela/fbc26b9416c5398a5e729c99062a4a313e937e07/server/clips.sql');
+if md5(t)<>'c993689f55002c50cd889d5abf4df57a' then raise exception 'Fayl yuklanmadi, qayta Run bosing'; end if;
 execute t; end $x$;
 drop extension http;
 select 'ANTELA serveri yangilandi' as natija, count(*) as funksiyalar from pg_proc where pronamespace='public'::regnamespace and proname in('panel','people','pulse','chat_state','put_invite','gone_of','set_look','my_stats','push_take','call_send');
