@@ -210,7 +210,7 @@ public class MainActivity extends Activity {
     }
 
     @Override
-    protected void onStart() { super.onStart(); Aloqa.visible = true; getSystemService(NotificationManager.class).cancel("qong", 2); if (Aloqa.wanted(this)) Aloqa.start(this, Aloqa.TICK); }
+    protected void onStart() { super.onStart(); Aloqa.visible = true; getSystemService(NotificationManager.class).cancel("qong", 2); if (Aloqa.wanted(this)) { Aloqa.start(this, Aloqa.TICK); Aloqa.enroll(this, false); } }
 
     @Override
     protected void onStop() { Aloqa.visible = false; super.onStop(); }
@@ -553,14 +553,24 @@ public class MainActivity extends Activity {
         public void bg(String json) {
             android.content.SharedPreferences p = Aloqa.prefs(MainActivity.this);
             if (json.equals(p.getString("c", ""))) return;
+            java.util.Set<String> old = keys(p.getString("c", "")), fresh = keys(json);
             p.edit().putString("c", json).commit();
+            for (String k : old) if (!fresh.contains(k)) Aloqa.leave(getApplicationContext(), k);
+            Aloqa.enroll(MainActivity.this, !old.containsAll(fresh));
             runOnUiThread(() -> Aloqa.start(MainActivity.this, Aloqa.GO));
         }
 
-        /** 0: o‘chiq, 1: yoqiq, lekin ulanmagan, 2: ulangan; +4: batareya cheklovi olingan. */
+        private java.util.Set<String> keys(String c) {
+            java.util.Set<String> s = new java.util.HashSet<>();
+            try { org.json.JSONArray a = new org.json.JSONObject(c.isEmpty() ? "{}" : c).optJSONArray("acc"); for (int i = 0; a != null && i < a.length(); i++) s.add(a.getJSONObject(i).optString("key")); } catch (org.json.JSONException e) { /* bo‘sh */ }
+            return s;
+        }
+
+        /** 0: o‘chiq, 1: yoqiq, lekin ulanmagan, 2: ulangan; +4: batareya cheklovi olingan; +8: Google signali orqali, doimiy aloqasiz. */
         @JavascriptInterface
         public int bgState() {
             boolean free = getSystemService(android.os.PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());
+            if (Aloqa.wanted(MainActivity.this) && Aloqa.push(MainActivity.this)) return 10 + (free ? 4 : 0);
             return (Aloqa.running && Aloqa.wanted(MainActivity.this) ? Aloqa.linked ? 2 : 1 : 0) + (free ? 4 : 0);
         }
 

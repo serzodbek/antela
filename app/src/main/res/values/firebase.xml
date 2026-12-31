@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Firebase’ning ochiq manzillari (maxfiy emas, har bir APK ichida turadi). Maxfiy kalit faqat serverda. -->
+<resources>
+    <string name="google_app_id" translatable="false">1:925191490293:android:fcc1c87d2954063ac193bc</string>
+    <string name="gcm_defaultSenderId" translatable="false">925191490293</string>
+    <string name="google_api_key" translatable="false">AIzaSyAqfk0GLVcy2nUEIEsJSZYD8l9kzBrBTYM</string>
+    <string name="project_id" translatable="false">antela-40b15</string>
+    <string name="google_storage_bucket" translatable="false">antela-40b15.firebasestorage.app</string>
+</resources>

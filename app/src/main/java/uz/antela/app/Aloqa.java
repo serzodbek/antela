@@ -5,7 +5,6 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
-import android.app.Person;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
@@ -37,12 +36,6 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
 
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
@@ -50,20 +43,19 @@ import javax.net.ssl.HttpsURLConnection;
 
 /**
  * Ilova yopiq turganda xabar va qo‘ng‘iroqni kutib turadi. Serverdan faqat “yangilik bor” degan bo‘sh turtki keladi,
- * matnni telefon o‘z kaliti bilan so‘rab oladi. Google xizmatlari kerak emas.
+ * matnni telefon o‘z kaliti bilan so‘rab oladi.
+ * Google (Firebase) signali ishlayotgan telefonda bu xizmat faqat qo‘ng‘iroq paytida yuradi: qarang, Push.
  */
 public class Aloqa extends Service {
     static final String GO = "yur", CALL = "qong", TICK = "tekshir";
     static volatile boolean visible, running, linked, inCall;
+    private static volatile long asked;
     static volatile String callName = "";
     private static final String T = "ANTELA-aloqa";
     private volatile Thread loop;
     private volatile boolean stop, now;
     private volatile Socket sock;
     private PowerManager.WakeLock awake, brief;
-    private final Map<String, List<String[]>> said = new HashMap<>();
-    private final Set<String> rings = new HashSet<>();
-    private String ringing;
 
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("aloqa", Context.MODE_PRIVATE); }
 
@@ -73,8 +65,52 @@ public class Aloqa extends Service {
 
     static boolean wanted(Context c) { JSONArray a = conf(c).optJSONArray("acc"); return a != null && a.length() > 0; }
 
+    /** Google signali sinovdan o‘tgan: doimiy aloqa va uning yozuvi kerak emas. */
+    static boolean push(Context c) { return prefs(c).getBoolean("fok", false); }
+
+    /** Doimiy aloqa kerakmi: Google signali yo‘q telefonda yoki u hali ulanmaganda. */
+    static boolean live(Context c) { return wanted(c) && !push(c); }
+
+    /** Google manzilini oladi va serverga aytadi. Google xizmatlari bo‘lmasa, hammasi eskicha ishlayveradi. */
+    static void enroll(Context c, boolean now) {
+        long t = SystemClock.elapsedRealtime();
+        if (!wanted(c) || !now && asked > 0 && t - asked < (push(c) ? 3600000 : 60000)) return;
+        asked = t;
+        final Context x = c.getApplicationContext();
+        try {
+            com.google.firebase.messaging.FirebaseMessaging.getInstance().getToken().addOnCompleteListener(k -> {
+                if (k.isSuccessful() && k.getResult() != null) { final String f = k.getResult(); new Thread(() -> tell(x, f)).start(); }
+                else Log.i(T, "google manzili yo‘q: " + k.getException());
+            });
+        } catch (RuntimeException e) { Log.i(T, "google yo‘q: " + e.getMessage()); }
+    }
+
+    static synchronized void tell(Context x, String f) {
+        SharedPreferences p = prefs(x);
+        if (!f.equals(p.getString("ft", ""))) p.edit().putString("ft", f).putBoolean("fok", false).commit();
+        JSONArray a = conf(x).optJSONArray("acc");
+        boolean was = push(x), on = true;
+        for (int i = 0; a != null && i < a.length(); i++) try {
+            JSONObject r = rpc(x, "push_fcm", new JSONObject().put("p_key", a.optJSONObject(i).optString("key")).put("p_token", f).put("p_ok", was));
+            if (r != null && !r.optBoolean("on")) on = false;
+        } catch (IOException | JSONException e) { Log.i(T, "google manzili aytilmadi: " + e.getMessage()); if (String.valueOf(e.getMessage()).startsWith("HTTP 404")) on = false; }
+        Log.i(T, "google: " + (was ? "ulangan" : "sinov kutilmoqda") + " " + on);
+        if (was && !on) { p.edit().putBoolean("fok", false).commit(); start(x, TICK); }
+    }
+
+    /** Sinov signali yetib keldi. */
+    static void proved(Context x) {
+        if (!push(x)) { prefs(x).edit().putBoolean("fok", true).commit(); Log.i(T, "google signali keldi"); }
+        tell(x, prefs(x).getString("ft", ""));
+        if (push(x)) start(x, TICK);
+    }
+
+    static void leave(Context x, String key) {
+        new Thread(() -> { try { rpc(x, "push_fcm", new JSONObject().put("p_key", key).put("p_token", "")); } catch (IOException | JSONException e) { Log.i(T, "uzilmadi: " + e.getMessage()); } }).start();
+    }
+
     static void start(Context c, String act) {
-        if (!wanted(c) && !inCall) { c.stopService(new Intent(c, Aloqa.class)); return; }
+        if (!live(c) && !inCall) { c.stopService(new Intent(c, Aloqa.class)); return; }
         try { c.startForegroundService(new Intent(c, Aloqa.class).setAction(act)); }
         catch (RuntimeException e) { Log.w(T, "boshlanmadi: " + e.getMessage()); }
     }
@@ -116,13 +152,14 @@ public class Aloqa extends Service {
     @Override
     public int onStartCommand(Intent i, int flags, int id) {
         try { front(); } catch (RuntimeException e) { Log.w(T, "oldinga chiqmadi: " + e.getMessage()); stopSelf(); return START_NOT_STICKY; }
-        if (!wanted(this) && !inCall) { quit(); return START_NOT_STICKY; }
+        if (!live(this) && !inCall) { quit(); return START_NOT_STICKY; }
         boolean fast = conf(this).optInt("fast", 1) == 1;
-        if (fast && wanted(this)) awake.acquire(); else if (awake.isHeld()) awake.release();
+        if (fast && live(this)) awake.acquire(); else if (awake.isHeld()) awake.release();
         brief.acquire(20000);
         now = true;
-        if (wanted(this)) {
+        if (live(this)) {
             alarm();
+            enroll(this, false);
             if (loop == null || !loop.isAlive()) { stop = false; loop = new Thread(this::run, "aloqa"); loop.start(); }
             else { String a = i == null ? "" : String.valueOf(i.getAction()); if (GO.equals(a)) cut(); else new Thread(this::take).start(); }
         }
@@ -138,7 +175,7 @@ public class Aloqa extends Service {
         if (Build.VERSION.SDK_INT >= 34) {
             int t = 0;
             if (inCall && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == 0) t |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
-            if (wanted(this) || t == 0) t |= ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE;
+            if (live(this) || t == 0) t |= ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE;
             startForeground(41, b.build(), t);
         } else if (Build.VERSION.SDK_INT >= 30 && inCall) startForeground(41, b.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
         else startForeground(41, b.build());
@@ -164,7 +201,7 @@ public class Aloqa extends Service {
 
     private void run() {
         int wait = 2;
-        while (!stop && wanted(this)) {
+        while (!stop && live(this)) {
             long t = SystemClock.elapsedRealtime();
             try { take(); link(); } catch (IOException | RuntimeException e) { Log.i(T, "uzildi: " + e.getClass().getSimpleName() + " " + e.getMessage()); }
             linked = false;
@@ -258,7 +295,7 @@ public class Aloqa extends Service {
         frame(1, ("{\"topic\":\"" + topic + "\",\"event\":\"" + ev + "\",\"payload\":" + payload + ",\"ref\":\"" + r + "\",\"join_ref\":\"" + r + "\"}").getBytes(StandardCharsets.UTF_8));
     }
 
-    private static String md5(String s) {
+    static String md5(String s) {
         try {
             StringBuilder b = new StringBuilder();
             for (byte x : MessageDigest.getInstance("MD5").digest(s.getBytes(StandardCharsets.UTF_8))) b.append(String.format("%02x", x));
@@ -284,128 +321,7 @@ public class Aloqa extends Service {
         } finally { h.disconnect(); }
     }
 
-    private synchronized void take() {
-        JSONArray a = conf(this).optJSONArray("acc");
-        String ring = null;
-        if (visible) said.clear();
-        for (int i = 0; a != null && i < a.length(); i++) {
-            JSONObject q = a.optJSONObject(i);
-            String k = q.optString("key"), ac = q.optString("ac");
-            try {
-                long last = prefs(this).getLong("l" + md5(k), -1);
-                JSONObject r = rpc(this, "push_take", new JSONObject().put("p_key", k).put("p_after", last));
-                if (r == null) continue;
-                JSONArray it = r.optJSONArray("items");
-                Set<String> mute = new HashSet<>();
-                JSONArray mu = q.optJSONArray("mute");
-                for (int j = 0; mu != null && j < mu.length(); j++) mute.add(mu.optString(j));
-                if (!visible && q.optInt("nt", 1) == 1 && !quiet(q.optJSONObject("qh"))) for (int j = 0; it != null && j < it.length(); j++) { JSONObject m = it.getJSONObject(j); if (!mute.contains(m.optString("sid"))) show(ac, m, q.optInt("nps", 1) == 0); }
-                prefs(this).edit().putLong("l" + md5(k), Math.max(last, r.optLong("last"))).apply();
-                notes(q, k, ac, r.optLong("note", -1));
-                JSONObject g = r.optJSONObject("ring");
-                if (g != null) { ring = g.optString("call"); if (!visible && !inCall && rings.add(ring)) ring(ac, g); }
-            } catch (IOException | JSONException e) { Log.i(T, "olinmadi: " + e.getMessage()); }
-        }
-        if (ring == null && ringing != null || inCall) { getSystemService(NotificationManager.class).cancel("qong", 2); ringing = null; } else if (ring != null) ringing = ring;
-    }
-
-    /** ANTELA’ning o‘zidan kelgan xabarlar. Ilova ochiq bo‘lsa, ularni sahifaning o‘zi oladi. */
-    private void notes(JSONObject q, String k, String ac, long now) throws IOException, JSONException {
-        if (now < 0) return;
-        long had = prefs(this).getLong("n" + md5(k), -1);
-        if (now <= had) return;
-        if (had >= 0 && !visible && q.optInt("nt", 1) == 1 && q.optInt("mn") == 0 && !quiet(q.optJSONObject("qh"))) {
-            JSONObject r = rpc(this, "push_notes", new JSONObject().put("p_key", k).put("p_after", had));
-            JSONArray l = r == null ? null : r.optJSONArray("notices");
-            for (int j = 0; l != null && j < l.length(); j++) {
-                JSONObject n = l.getJSONObject(j);
-                String d = n.optString("kind"), b = n.isNull("body") ? "" : n.optString("body");
-                if ("ans".equals(d)) b = w("Murojaatingizga javob", "Ответ на ваше обращение", "Reply to your request") + ": " + b;
-                else if ("lim".equals(d)) b = w("Hisobingiz cheklandi. Batafsil ilovada.", "Ваш аккаунт ограничен. Подробнее в приложении.", "Your account is limited. See the app for details.");
-                else if ("unl".equals(d)) b = w("Cheklov olib tashlandi.", "Ограничение снято.", "The limit was lifted.");
-                show(ac, new JSONObject().put("sid", "a777").put("k", "p").put("t", "ANTELA").put("b", b).put("at", when(n.optString("at"))), q.optInt("nps", 1) == 0);
-            }
-        }
-        prefs(this).edit().putLong("n" + md5(k), now).apply();
-    }
-
-    private static long when(String s) {
-        try { return java.time.OffsetDateTime.parse(s).toInstant().toEpochMilli(); } catch (RuntimeException e) { return System.currentTimeMillis(); }
-    }
-
-    /** Tinch soatlar: xabar jim qoladi, qo‘ng‘iroq esa jiringlaydi. */
-    private static boolean quiet(JSONObject q) {
-        if (q == null) return false;
-        java.util.Calendar c = java.util.Calendar.getInstance();
-        int n = c.get(java.util.Calendar.HOUR_OF_DAY) * 60 + c.get(java.util.Calendar.MINUTE), a = min(q.optString("a")), b = min(q.optString("b")), d = (c.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7;
-        if (a > b && n < b) d = (d + 6) % 7;
-        JSONArray l = q.optJSONArray("d");
-        boolean day = l == null;
-        for (int i = 0; l != null && i < l.length(); i++) day |= l.optInt(i) == d;
-        return day && (a <= b ? n >= a && n < b : n >= a || n < b);
-    }
-
-    private static int min(String s) {
-        try { return Integer.parseInt(s.substring(0, 2)) * 60 + Integer.parseInt(s.substring(3, 5)); } catch (RuntimeException e) { return 0; }
-    }
-
-    private String kind(String d) {
-        switch (d) {
-            case "img": case "al": case "v1": return w("🖼 Rasm", "🖼 Фото", "🖼 Photo");
-            case "vo": return w("🎤 Ovozli xabar", "🎤 Голосовое сообщение", "🎤 Voice message");
-            case "rv": case "cl": return w("📹 Video xabar", "📹 Видеосообщение", "📹 Video message");
-            case "fl": return w("📎 Fayl", "📎 Файл", "📎 File");
-            case "st": case "si": case "as": case "pk": return w("Stiker", "Стикер", "Sticker");
-            case "poll": return w("📊 So‘rovnoma", "📊 Опрос", "📊 Poll");
-            case "geo": return w("📍 Joylashuv", "📍 Геопозиция", "📍 Location");
-            case "ct": return w("👤 Kontakt", "👤 Контакт", "👤 Contact");
-            case "ca": return w("📞 Qo‘ng‘iroq", "📞 Звонок", "📞 Call");
-            default: return w("Yangi xabar", "Новое сообщение", "New message");
-        }
-    }
-
-    private void show(String ac, JSONObject m, boolean hide) {
-        String sid = m.optString("sid"), tag = ac + "|" + sid, k = m.optString("k"), t = m.optString("t"), n = m.isNull("n") ? "" : m.optString("n"), b = m.isNull("b") ? "" : m.optString("b").replaceAll("[*_~|`]{2}", "");
-        String d = m.isNull("d") ? "" : m.optString("d"), x = hide ? w("Yangi xabar", "Новое сообщение", "New message") : b.isEmpty() ? kind(d) : b;
-        List<String[]> l = said.get(tag);
-        if (l == null) said.put(tag, l = new ArrayList<>());
-        l.add(new String[]{n.isEmpty() ? t : n, x, String.valueOf(m.optLong("at"))});
-        if (l.size() > 7) l.remove(0);
-        Intent i = new Intent(this, MainActivity.class).setAction("chat:" + tag).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("chat", tag + "|");
-        boolean many = !"p".equals(k);
-        Notification.MessagingStyle st;
-        if (Build.VERSION.SDK_INT >= 28) { st = new Notification.MessagingStyle(new Person.Builder().setName(w("Siz", "Вы", "You")).build()); st.setGroupConversation(many); }
-        else st = new Notification.MessagingStyle(w("Siz", "Вы", "You"));
-        for (String[] z : l) {
-            CharSequence who = z[0].isEmpty() ? "ANTELA" : z[0];
-            if (Build.VERSION.SDK_INT >= 28) st.addMessage(z[1], Long.parseLong(z[2]), new Person.Builder().setName(who).build()); else st.addMessage(z[1], Long.parseLong(z[2]), who);
-        }
-        if (many) st.setConversationTitle(t);
-        getSystemService(NotificationManager.class).notify(tag, 1, new Notification.Builder(this, "g".equals(k) ? "guruh" : "k".equals(k) ? "kanal" : "shaxsiy")
-                .setSmallIcon(R.drawable.ic_stat).setColor(0xFF1B70D6).setContentTitle(t).setContentText(x).setCategory(Notification.CATEGORY_MESSAGE).setAutoCancel(true).setShowWhen(true).setWhen(m.optLong("at")).setStyle(st)
-                .setContentIntent(PendingIntent.getActivity(this, tag.hashCode(), i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)).build());
-    }
-
-    private PendingIntent open(String ac, String call, int ok) {
-        Intent i = new Intent(this, MainActivity.class).setAction("ring" + ok + call).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("ring", true).putExtra("chat", ac + "|~ring|" + call + "|" + ok);
-        return PendingIntent.getActivity(this, 20 + ok, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-    }
-
-    private void ring(String ac, JSONObject g) {
-        String call = g.optString("call"), n = g.optString("name");
-        PendingIntent no = PendingIntent.getBroadcast(this, 23, new Intent(this, Yoqish.class).setAction("rad").putExtra("call", call).putExtra("ac", ac), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        PendingIntent yes = open(ac, call, 1), see = open(ac, call, 0);
-        String t = g.optBoolean("v") ? w("Video qo‘ng‘iroq", "Видеозвонок", "Video call") : w("Kiruvchi qo‘ng‘iroq", "Входящий звонок", "Incoming call");
-        Notification.Builder b = new Notification.Builder(this, "qongiroq").setSmallIcon(R.drawable.ic_stat).setColor(0xFF1B70D6).setContentTitle(n).setContentText(t)
-                .setCategory(Notification.CATEGORY_CALL).setOngoing(true).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PUBLIC).setTimeoutAfter(45000).setContentIntent(see).setFullScreenIntent(see, true);
-        if (Build.VERSION.SDK_INT >= 31) b.setStyle(Notification.CallStyle.forIncomingCall(new Person.Builder().setName(n).setImportant(true).build(), no, yes));
-        else b.addAction(new Notification.Action.Builder(null, w("Rad etish", "Отклонить", "Decline"), no).build()).addAction(new Notification.Action.Builder(null, w("Javob berish", "Ответить", "Answer"), yes).build());
-        Notification z = b.build();
-        z.flags |= Notification.FLAG_INSISTENT;
-        ringing = call;
-        getSystemService(NotificationManager.class).notify("qong", 2, z);
-        Log.i(T, "jiringladi");
-    }
+    private void take() { Xabar.of(this).take(); }
 
     /** Bildirishnomadagi “Rad etish”: ilova ochilmasdan ham suhbatdoshga yetadi. */
     static void deny(Context c, String ac, String call) {
