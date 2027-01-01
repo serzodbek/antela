@@ -15,6 +15,9 @@ public class Yoqish extends BroadcastReceiver {
             new Thread(() -> { try { Aloqa.deny(c.getApplicationContext(), ac, call); } finally { r.finish(); } }).start();
             return;
         }
+        if (a.startsWith("pip-")) { MainActivity.run("window.anPipA&&anPipA('" + (a.endsWith("e") ? "e" : "m") + "')"); return; }
+        if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(a)) Yangila.after(c);
+        if (!Aloqa.TICK.equals(a)) Eslat.next(c);
         if (Aloqa.wanted(c)) Aloqa.start(c, a);
     }
 }

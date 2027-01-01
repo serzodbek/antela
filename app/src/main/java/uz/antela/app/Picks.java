@@ -31,10 +31,33 @@ public class Picks extends ContentProvider {
     static void clean(Context c) {
         File[] a = dir(c).listFiles();
         if (a != null) for (File d : a) {
+            if (d.getName().startsWith("b") && System.currentTimeMillis() - d.lastModified() < 2L * 86400000) continue;
             File[] b = d.listFiles();
             if (b != null) for (File f : b) f.delete();
             d.delete();
         }
+    }
+
+    /** Bildirishnomadagi rasm: telefon ko‘rsatib bo‘lguncha turadi. */
+    static Uri keep(Context c, android.graphics.Bitmap b) throws IOException {
+        String id;
+        synchronized (Picks.class) { id = "b" + System.currentTimeMillis() + "-" + (++n); }
+        File d = new File(dir(c), id);
+        if (!d.mkdirs()) throw new IOException("joy yo‘q");
+        try (OutputStream o = new FileOutputStream(new File(d, "rasm.jpg"))) { b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 86, o); }
+        TYPES.put(id, "image/jpeg");
+        return new Uri.Builder().scheme("content").authority(AUTH).appendPath(id).appendPath("rasm.jpg").build();
+    }
+
+    static Uri keep(Context c, byte[] a, String name, String type) throws IOException {
+        String id;
+        synchronized (Picks.class) { id = System.currentTimeMillis() + "-" + (++n); }
+        File d = new File(dir(c), id);
+        if (!d.mkdirs()) throw new IOException("joy yo‘q");
+        String q = name.replaceAll("[^A-Za-z0-9._-]", "_");
+        try (OutputStream o = new FileOutputStream(new File(d, q))) { o.write(a); }
+        TYPES.put(id, type);
+        return new Uri.Builder().scheme("content").authority(AUTH).appendPath(id).appendPath(q).build();
     }
 
     static Uri copy(Context c, Uri u) {

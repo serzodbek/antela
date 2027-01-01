@@ -55,7 +55,7 @@ final class Xabar extends ContextWrapper {
                 Set<String> mute = new HashSet<>();
                 JSONArray mu = q.optJSONArray("mute");
                 for (int j = 0; mu != null && j < mu.length(); j++) mute.add(mu.optString(j));
-                if (!Aloqa.visible && q.optInt("nt", 1) == 1 && !quiet(q.optJSONObject("qh"))) for (int j = 0; it != null && j < it.length(); j++) { JSONObject m = it.getJSONObject(j); if (!mute.contains(m.optString("sid"))) show(ac, m, q.optInt("nps", 1) == 0); }
+                if (!Aloqa.visible && q.optInt("nt", 1) == 1 && !quiet(q.optJSONObject("qh"))) for (int j = 0; it != null && j < it.length(); j++) { JSONObject m = it.getJSONObject(j); if (!mute.contains(m.optString("sid"))) show(ac, k, m, q.optInt("nps", 1) == 0); }
                 Aloqa.prefs(this).edit().putLong("l" + Aloqa.md5(k), Math.max(last, r.optLong("last"))).apply();
                 notes(q, k, ac, r.optLong("note", -1));
                 JSONObject g = r.optJSONObject("ring");
@@ -79,7 +79,7 @@ final class Xabar extends ContextWrapper {
                 if ("ans".equals(d)) b = w("Murojaatingizga javob", "Ответ на ваше обращение", "Reply to your request") + ": " + b;
                 else if ("lim".equals(d)) b = w("Hisobingiz cheklandi. Batafsil ilovada.", "Ваш аккаунт ограничен. Подробнее в приложении.", "Your account is limited. See the app for details.");
                 else if ("unl".equals(d)) b = w("Cheklov olib tashlandi.", "Ограничение снято.", "The limit was lifted.");
-                show(ac, new JSONObject().put("sid", "a777").put("k", "p").put("t", "ANTELA").put("b", b).put("at", when(n.optString("at"))), q.optInt("nps", 1) == 0);
+                show(ac, k, new JSONObject().put("sid", "a777").put("k", "p").put("t", "ANTELA").put("b", b).put("at", when(n.optString("at"))), q.optInt("nps", 1) == 0);
             }
         }
         Aloqa.prefs(this).edit().putLong("n" + Aloqa.md5(k), now).apply();
@@ -130,34 +130,66 @@ final class Xabar extends ContextWrapper {
                 for (int i = 0; a != null && i < a.length; i++) {
                     android.os.Bundle b = (android.os.Bundle) a[i];
                     CharSequence x = b.getCharSequence("text"), who = b.getCharSequence("sender");
-                    if (x != null) l.add(new String[]{who == null ? "" : who.toString(), x.toString(), String.valueOf(b.getLong("time"))});
+                    if (x != null) { android.net.Uri u = b.getParcelable("uri"); l.add(new String[]{who == null ? "" : who.toString(), x.toString(), String.valueOf(b.getLong("time")), "", u == null ? "" : u.toString()}); }
                 }
             }
         } catch (RuntimeException e) { Log.i(T, "oldingilari o‘qilmadi: " + e.getMessage()); }
         return l;
     }
 
-    private void show(String ac, JSONObject m, boolean hide) {
+    private void show(String ac, String key, JSONObject m, boolean hide) {
         String sid = m.optString("sid"), tag = ac + "|" + sid, k = m.optString("k"), t = m.optString("t"), n = m.isNull("n") ? "" : m.optString("n"), b = m.isNull("b") ? "" : m.optString("b").replaceAll("[*_~|`]{2}", "");
         String d = m.isNull("d") ? "" : m.optString("d"), x = hide ? w("Yangi xabar", "Новое сообщение", "New message") : b.isEmpty() ? kind(d) : b;
+        int vs = m.optInt("vs");
+        if (!hide && "vo".equals(d) && vs > 0) x += ", " + vs / 60 + ":" + (vs % 60 < 10 ? "0" : "") + vs % 60;
+        boolean many = !"p".equals(k);
+        String who = n.isEmpty() ? t : n, av = m.isNull("av") ? "" : m.optString("av"), hv = m.isNull("hv") ? "" : m.optString("hv");
         List<String[]> l = said.get(tag);
         if (l == null) said.put(tag, l = shown(tag));
-        l.add(new String[]{n.isEmpty() ? t : n, x, String.valueOf(m.optLong("at"))});
+        String im = hide || m.isNull("im") ? "" : m.optString("im");
+        android.net.Uri pic = im.isEmpty() || Build.VERSION.SDK_INT < 28 ? null : Surat.photo(this, im, key);
+        l.add(new String[]{who, x, String.valueOf(m.optLong("at")), "k".equals(k) ? hv : av, pic == null ? "" : pic.toString()});
         if (l.size() > 7) l.remove(0);
         Intent i = new Intent(this, MainActivity.class).setAction("chat:" + tag).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("chat", tag + "|");
-        boolean many = !"p".equals(k);
+        boolean own = "a777".equals(sid);
+        android.graphics.Bitmap face = own ? null : Surat.face(this, many ? hv : av, t);
         Notification.MessagingStyle st;
         if (Build.VERSION.SDK_INT >= 28) { st = new Notification.MessagingStyle(new Person.Builder().setName(w("Siz", "Вы", "You")).build()); st.setGroupConversation(many); }
         else st = new Notification.MessagingStyle(w("Siz", "Вы", "You"));
         for (String[] z : l) {
-            CharSequence who = z[0].isEmpty() ? "ANTELA" : z[0];
-            if (Build.VERSION.SDK_INT >= 28) st.addMessage(z[1], Long.parseLong(z[2]), new Person.Builder().setName(who).build()); else st.addMessage(z[1], Long.parseLong(z[2]), who);
+            CharSequence w0 = z[0].isEmpty() ? "ANTELA" : z[0];
+            if (Build.VERSION.SDK_INT >= 28) {
+                Person.Builder p = new Person.Builder().setName(w0).setKey(tag + w0);
+                if (!own) p.setIcon(android.graphics.drawable.Icon.createWithBitmap("g".equals(k) ? Surat.face(this, z.length > 3 ? z[3] : "", z[0]) : face));
+                Person who1 = p.build();
+                if (z.length > 4 && !z[4].isEmpty()) {
+                    st.addMessage(new Notification.MessagingStyle.Message(w("Rasm", "Фото", "Photo"), Long.parseLong(z[2]), who1).setData("image/jpeg", android.net.Uri.parse(z[4])));
+                    if (z[1].startsWith("🖼")) continue;
+                }
+                st.addMessage(z[1], Long.parseLong(z[2]), who1);
+            } else st.addMessage(z[1], Long.parseLong(z[2]), w0);
         }
         if (many) st.setConversationTitle(t);
-        getSystemService(NotificationManager.class).notify(tag, 1, new Notification.Builder(this, "g".equals(k) ? "guruh" : "k".equals(k) ? "kanal" : "shaxsiy")
+        Notification.Builder o = new Notification.Builder(this, "g".equals(k) ? "guruh" : "k".equals(k) ? "kanal" : "shaxsiy")
                 .setSmallIcon(R.drawable.ic_stat).setColor(0xFF1B70D6).setContentTitle(t).setContentText(x).setCategory(Notification.CATEGORY_MESSAGE).setAutoCancel(true).setShowWhen(true).setWhen(m.optLong("at")).setStyle(st)
-                .setContentIntent(PendingIntent.getActivity(this, tag.hashCode(), i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)).build());
+                .setContentIntent(PendingIntent.getActivity(this, tag.hashCode(), i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+        if (face != null) { o.setLargeIcon(face); if (Build.VERSION.SDK_INT >= 30) Tez.talk(this, o, tag, t, face, many); }
+        if (!own) actions(this, o, tag, "k".equals(k), w("Javob berish", "Ответить", "Reply"), w("Xabar", "Сообщение", "Message"), w("O‘qildi", "Прочитано", "Mark as read"));
+        getSystemService(NotificationManager.class).notify(tag, 1, o.build());
+        Vidjet.bump(this, tag, t, (many && !n.isEmpty() ? n + ": " : "") + x, m.optLong("at"));
     }
+
+    /** “Javob berish” va “O‘qildi” tugmalari: ilova ochiq bo‘lsa ham, yopiq bo‘lsa ham bir xil. */
+    static void actions(Context c, Notification.Builder b, String tag, boolean canal, String reply, String hint, String read) {
+        int up = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (!canal) {
+            PendingIntent q = PendingIntent.getBroadcast(c, tag.hashCode(), new Intent(c, Note.class).setAction("javob:" + tag).putExtra("tag", tag), up | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0));
+            b.addAction(new Notification.Action.Builder(null, reply, q).addRemoteInput(new android.app.RemoteInput.Builder(Note.KEY).setLabel(hint).build()).build());
+        }
+        b.addAction(new Notification.Action.Builder(null, read, PendingIntent.getBroadcast(c, tag.hashCode() + 1, new Intent(c, Note.class).setAction("oqildi:" + tag).putExtra("tag", tag), up | PendingIntent.FLAG_IMMUTABLE)).build());
+    }
+
+    void forget(String tag) { synchronized (this) { said.remove(tag); } }
 
     private PendingIntent open(String ac, String call, int ok) {
         Intent i = new Intent(this, MainActivity.class).setAction("ring" + ok + call).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("ring", true).putExtra("chat", ac + "|~ring|" + call + "|" + ok);
