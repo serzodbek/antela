@@ -116,7 +116,7 @@ public class Aloqa extends Service {
     }
 
     static String words(Context c, String uz, String ru, String en) {
-        String l = conf(c).optString("lang", "uz");
+        String l = conf(c).optString("lang", prefs(c).getString("til", "uz"));
         return "ru".equals(l) ? ru : "en".equals(l) ? en : uz;
     }
 

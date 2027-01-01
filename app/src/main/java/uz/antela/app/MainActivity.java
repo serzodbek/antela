@@ -54,7 +54,7 @@ public class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final String START = "https://" + HOST + "/index.html";
     private static final int PICK = 1, ASK_WEB = 2, ASK_SHOT = 3, ASK_GEO = 4, ASK_NOTE = 5, ASK_GAL = 6, ASK_AUD = 91, ASK_SAVE = 92, MIN_WEBVIEW = 123;
-    private static final int SAY = 77;
+    private static final int SAY = 77, EKR = 78;
     private Zip zip;
 
     private FrameLayout root;
@@ -73,6 +73,22 @@ public class MainActivity extends Activity {
     private Ear ear;
     private volatile int earAt = -1;
     private final java.util.Map<String, List<Notification.MessagingStyle.Message>> said = new java.util.HashMap<>();
+
+    /** Sahifa xotirada turibdimi: shunda ishni o‘zi bajaradi. */
+    static boolean alive() { MainActivity a = now.get(); return a != null && !a.isDestroyed() && a.web != null; }
+
+    static void run(String code) { MainActivity a = now.get(); if (a != null) a.runOnUiThread(() -> a.js(code)); }
+
+    static void media(String k) { run("window.anMedia&&anMedia(" + JSONObject.quote(k) + ")"); }
+
+    /** Orqadagi ish (ovoz yoki yuborish) tugagach, ekranda bo‘lmagan sahifa dam oladi. */
+    static void rest() { MainActivity a = now.get(); if (a != null) a.runOnUiThread(() -> { if (a.paused && a.web != null && !busy()) a.web.onPause(); }); }
+
+    private static boolean busy() { return Aloqa.inCall || Pleyer.on || Yukla.on; }
+
+    private boolean paused, pip, locked, secret;
+    private View cover;
+    private String givenTo = "";
 
     static void wake() {
         MainActivity a = now.get();
@@ -185,10 +201,26 @@ public class MainActivity extends Activity {
         s.setTextZoom(100);
         s.setGeolocationEnabled(true);
         web.addJavascriptInterface(new Bridge(), "AntelaApp");
+        web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
         web.setWebViewClient(new Pages());
         web.setWebChromeClient(new Chrome());
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
         web.loadUrl(START);
+    }
+
+    /** Chatdagi havola: o‘sha saytning ilovasi bo‘lsa, unda, bo‘lmasa ANTELA ichida ochiladi. */
+    private volatile boolean inside = true, darkNow = true;
+    private volatile String fromWho = "", fromSay = "", fromIcon = "";
+
+    private void link(Uri u) {
+        String s = u.getScheme();
+        if (!inside || !("https".equals(s) || "http".equals(s))) { outside(u); return; }
+        if (Build.VERSION.SDK_INT >= 30) try {
+            startActivity(new Intent(Intent.ACTION_VIEW, u).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REQUIRE_NON_BROWSER));
+            return;
+        } catch (RuntimeException e) { /* alohida ilovasi yo‘q */ }
+        try { startActivity(new Intent(this, Sayt.class).setData(u).putExtra("dark", darkNow).putExtra("who", fromWho).putExtra("say", fromSay).putExtra("icon", fromIcon)); }
+        catch (RuntimeException e) { outside(u); }
     }
 
     private void outside(Uri u) {
@@ -207,7 +239,9 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
-        if (web != null) { web.evaluateJavascript("window.anSave&&anSave()", null); if (!Aloqa.inCall) web.onPause(); }
+        paused = true;
+        if (web != null) { web.evaluateJavascript("window.anSave&&anSave()", null); if (!busy()) web.onPause(); }
+        if (locked && Build.VERSION.SDK_INT < 33 && !(Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode())) hideNow(true);
         super.onPause();
     }
 
@@ -223,11 +257,65 @@ public class MainActivity extends Activity {
     }
 
     @Override
-    protected void onResume() { super.onResume(); if (web != null) web.onResume(); }
+    protected void onResume() { super.onResume(); paused = false; hideNow(false); if (web != null) web.onResume(); }
+
+    /** PIN qo‘yilgan bo‘lsa, “oxirgi ilovalar” oynasida yozishma o‘rniga belgi turadi. */
+    private void hideNow(boolean on) {
+        if (on && cover == null && root != null) {
+            FrameLayout f = new FrameLayout(this);
+            f.setBackgroundColor(0xFF2763C4);
+            android.widget.ImageView i = new android.widget.ImageView(this);
+            i.setImageResource(R.mipmap.ic_launcher);
+            int z = Math.round(96 * getResources().getDisplayMetrics().density);
+            f.addView(i, new FrameLayout.LayoutParams(z, z, android.view.Gravity.CENTER));
+            root.addView(f, new FrameLayout.LayoutParams(-1, -1));
+            cover = f;
+        } else if (!on && cover != null) { root.removeView(cover); cover = null; }
+    }
+
+    private void guard() {
+        runOnUiThread(() -> {
+            if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!locked);
+            if (secret) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE); else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        });
+    }
+
+    /** Video qo‘ng‘iroq: boshqa ilovaga o‘tganda kichik oyna. */
+    private android.app.PictureInPictureParams pipBox(boolean muted, int w, int h) {
+        android.util.Rational r = new android.util.Rational(Math.max(1, w), Math.max(1, h));
+        if (r.floatValue() < 0.42f) r = new android.util.Rational(42, 100); else if (r.floatValue() > 2.38f) r = new android.util.Rational(238, 100);
+        List<android.app.RemoteAction> a = new ArrayList<>();
+        a.add(pipBut(muted ? R.drawable.ic_micx : R.drawable.ic_mic, "Mikrofon", "pip-m", 1));
+        a.add(pipBut(R.drawable.ic_end, "Tugatish", "pip-e", 2));
+        android.app.PictureInPictureParams.Builder b = new android.app.PictureInPictureParams.Builder().setAspectRatio(r).setActions(a);
+        if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(pip).setSeamlessResizeEnabled(true);
+        return b.build();
+    }
+
+    private android.app.RemoteAction pipBut(int icon, String t, String act, int n) {
+        return new android.app.RemoteAction(android.graphics.drawable.Icon.createWithResource(this, icon), t, t, PendingIntent.getBroadcast(this, 70 + n, new Intent(this, Yoqish.class).setAction(act), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+    }
+
+    private android.app.PictureInPictureParams box;
+
+    private boolean canPip() { return getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE); }
+
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        if (pip && box != null && Build.VERSION.SDK_INT < 31) try { enterPictureInPictureMode(box); } catch (RuntimeException e) { /* ruxsat yo‘q telefon */ }
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(boolean on, android.content.res.Configuration c) {
+        super.onPictureInPictureModeChanged(on, c);
+        js("window.anPip&&anPip(" + on + ")");
+    }
 
     @Override
     protected void onDestroy() {
         if (ear != null) ear.watch(false);
+        if (isFinishing()) { Pleyer.stop(getApplicationContext()); Yukla.end(getApplicationContext()); Ekran.stop(getApplicationContext()); }
         if (web != null) { root.removeView(web); web.destroy(); web = null; }
         super.onDestroy();
     }
@@ -264,6 +352,11 @@ public class MainActivity extends Activity {
         if (code == SAY) {
             ArrayList<String> w = result == RESULT_OK && data != null ? data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS) : null;
             js("window.anSay&&anSay(" + JSONObject.quote(w == null || w.isEmpty() ? "" : w.get(0)) + ")");
+            return;
+        }
+        if (code == EKR) {
+            if (result == RESULT_OK && data != null) try { Ekran.go(this, result, data); return; } catch (RuntimeException e) { /* pastda */ }
+            js("window.ekSt&&ekSt(0)");
             return;
         }
         if (code != PICK) return;
@@ -314,6 +407,7 @@ public class MainActivity extends Activity {
             else { ArrayList<Uri> m = i.getParcelableArrayListExtra(Intent.EXTRA_STREAM); if (m != null) l.addAll(m); }
         } catch (RuntimeException e) { return; }
         CharSequence t = i.getCharSequenceExtra(Intent.EXTRA_TEXT);
+        final String to = i.getStringExtra(Intent.EXTRA_SHORTCUT_ID);
         final String text = t == null ? "" : t.length() > 4000 ? t.toString().substring(0, 4000) : t.toString();
         i.setAction(Intent.ACTION_MAIN);
         new Thread(() -> {
@@ -325,7 +419,7 @@ public class MainActivity extends Activity {
                 if (Picks.AUTH.equals(c.getAuthority())) ok.add(c);
             }
             runOnUiThread(() -> {
-                synchronized (given) { given.clear(); given.addAll(ok); givenText = text; }
+                synchronized (given) { given.clear(); given.addAll(ok); givenText = text; givenTo = to == null || to.startsWith("~") ? "" : to; }
                 js("window.anShare&&anShare()");
             });
         }).start();
@@ -355,6 +449,11 @@ public class MainActivity extends Activity {
                     if (f == null || !f.isFile()) throw new IOException();
                     return new WebResourceResponse("video/mp4", null, 200, "OK", java.util.Collections.singletonMap("Content-Length", String.valueOf(f.length())), new java.io.FileInputStream(f));
                 }
+                if (p.startsWith("_e/")) {
+                    byte[] k = Ekran.jpg;
+                    if (k == null) throw new IOException();
+                    return new WebResourceResponse("image/jpeg", null, 200, "OK", java.util.Collections.singletonMap("Cache-Control", "no-store"), new ByteArrayInputStream(k));
+                }
                 if (p.startsWith("_g/")) return Gallery.open(MainActivity.this, p);
                 if (p.startsWith("_s/")) {
                     Uri g;
@@ -364,7 +463,7 @@ public class MainActivity extends Activity {
             } catch (IOException | RuntimeException e) {
                 return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null, new ByteArrayInputStream(new byte[0]));
             }
-            String t = p.endsWith(".html") ? "text/html" : p.endsWith(".css") ? "text/css" : p.endsWith(".woff") ? "font/woff" : p.endsWith(".js") ? "text/javascript" : "application/octet-stream";
+            String t = p.endsWith(".html") ? "text/html" : p.endsWith(".css") ? "text/css" : p.endsWith(".woff") ? "font/woff" : p.endsWith(".wasm") ? "application/wasm" : p.endsWith(".js") || p.endsWith(".mjs") ? "text/javascript" : "application/octet-stream";
             try { return new WebResourceResponse(t, t.startsWith("text") ? "utf-8" : null, getAssets().open(p)); }
             catch (IOException e) {
                 return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null, new ByteArrayInputStream(new byte[0]));
@@ -375,7 +474,7 @@ public class MainActivity extends Activity {
         public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest q) {
             Uri u = q.getUrl();
             if (HOST.equals(u.getHost())) return false;
-            if (q.isForMainFrame()) outside(u);
+            if (q.isForMainFrame()) link(u);
             return true;
         }
 
@@ -546,16 +645,8 @@ public class MainActivity extends Activity {
             if (many) st.setConversationTitle(title);
             b.setStyle(st);
             if (!tag.endsWith("|a777")) {
-                int up = PendingIntent.FLAG_UPDATE_CURRENT;
-                if (!"kanal".equals(kind)) {
-                    Intent a = new Intent(MainActivity.this, Note.class).setAction("javob:" + tag).putExtra("tag", tag);
-                    PendingIntent q = PendingIntent.getBroadcast(MainActivity.this, tag.hashCode(), a, up | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0));
-                    b.addAction(new Notification.Action.Builder(null, words("Javob berish", "Ответить", "Reply"), q)
-                            .addRemoteInput(new android.app.RemoteInput.Builder(Note.KEY).setLabel(words("Xabar", "Сообщение", "Message")).build()).build());
-                }
-                Intent o = new Intent(MainActivity.this, Note.class).setAction("oqildi:" + tag).putExtra("tag", tag);
-                b.addAction(new Notification.Action.Builder(null, words("O‘qildi", "Прочитано", "Mark as read"),
-                        PendingIntent.getBroadcast(MainActivity.this, tag.hashCode() + 1, o, up | PendingIntent.FLAG_IMMUTABLE)).build());
+                Xabar.actions(MainActivity.this, b, tag, "kanal".equals(kind), words("Javob berish", "Ответить", "Reply"), words("Xabar", "Сообщение", "Message"), words("O‘qildi", "Прочитано", "Mark as read"));
+                if (p != null && Build.VERSION.SDK_INT >= 30) Tez.talk(MainActivity.this, b, tag, title, Surat.round(p, 192), many);
             }
             getSystemService(NotificationManager.class).notify(tag, 1, b.build());
         }
@@ -572,7 +663,7 @@ public class MainActivity extends Activity {
         private String words(String uz, String ru, String en) { return "ru".equals(lang) ? ru : "en".equals(lang) ? en : uz; }
 
         @JavascriptInterface
-        public void lang(String l) { lang = l; }
+        public void lang(String l) { lang = l; Aloqa.prefs(MainActivity.this).edit().putString("til", l).apply(); }
 
         /** Ilova yopiq turganda xabar kutish: hisoblar va sozlama. Bo‘sh bo‘lsa, to‘xtaydi. */
         @JavascriptInterface
@@ -706,14 +797,14 @@ public class MainActivity extends Activity {
             });
         }
 
-        /** Bosh ekrandagi belgi: 0 dan 3 gacha. */
+        /** Bosh ekrandagi belgi: 0 dan 7 gacha. */
         @JavascriptInterface
         public void icon(int n) {
-            if (n < 0 || n > 3) return;
+            if (n < 0 || n > 7) return;
             PackageManager m = getPackageManager();
-            for (int k = 0; k < 8; k++) {
-                int i = k % 4;
-                if ((k < 4) != (i == n)) continue; // avval yangisi yoqiladi, keyin eskisi o‘chadi
+            for (int k = 0; k < 16; k++) {
+                int i = k % 8;
+                if ((k < 8) != (i == n)) continue; // avval yangisi yoqiladi, keyin eskisi o‘chadi
                 m.setComponentEnabledSetting(new android.content.ComponentName(getPackageName(), "uz.antela.app.Belgi" + i),
                         i == n ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED : PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
             }
@@ -807,12 +898,101 @@ public class MainActivity extends Activity {
                 synchronized (given) {
                     for (int i = 0; i < given.size(); i++)
                         f.put(new JSONObject().put("i", i).put("n", given.get(i).getLastPathSegment()).put("t", getContentResolver().getType(given.get(i))));
-                    o.put("t", givenText).put("f", f);
+                    o.put("t", givenText).put("f", f).put("c", givenTo);
                     givenText = "";
+                    givenTo = "";
                 }
                 return o.toString();
             } catch (org.json.JSONException e) { return "null"; }
         }
+
+        /** QR karta va boshqa rasmni boshqa ilovaga ulashish. */
+        @JavascriptInterface
+        public void shareImg(String b64, String name, String text) {
+            byte[] d = Base64.decode(b64, Base64.DEFAULT);
+            runOnUiThread(() -> {
+                try {
+                    Uri u = Picks.keep(MainActivity.this, d, name, "image/png");
+                    Intent i = new Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    if (!text.isEmpty()) i.putExtra(Intent.EXTRA_TEXT, text);
+                    i.setClipData(android.content.ClipData.newRawUri("", u));
+                    startActivity(Intent.createChooser(i, null).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, new android.content.ComponentName[]{new android.content.ComponentName(MainActivity.this, MainActivity.class)}));
+                } catch (IOException | RuntimeException e) { /* ulashib bo‘lmadi */ }
+            });
+        }
+
+        /** Faylni boshqa ilovada ochish. */
+        @JavascriptInterface
+        public boolean openFile(String b64, String name, String mime) {
+            try {
+                Uri u = Picks.keep(MainActivity.this, Base64.decode(b64, Base64.DEFAULT), name, mime);
+                startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(u, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+                return true;
+            } catch (IOException | RuntimeException e) { return false; }
+        }
+
+        @JavascriptInterface public void rem(String json, String acc) { Eslat.set(getApplicationContext(), json, acc); }
+
+        /** Yaqin chatlar: yorliqlar, ulashish oynasi va vidjet. */
+        @JavascriptInterface public void near(String json) { Tez.set(getApplicationContext(), json); }
+
+        @JavascriptInterface
+        public boolean widget() {
+            try {
+                android.appwidget.AppWidgetManager m = getSystemService(android.appwidget.AppWidgetManager.class);
+                return m.isRequestPinAppWidgetSupported() && m.requestPinAppWidget(new android.content.ComponentName(MainActivity.this, Vidjet.class), null, null);
+            } catch (RuntimeException e) { return false; }
+        }
+
+        @JavascriptInterface public void media(String json) { Pleyer.set(getApplicationContext(), json); }
+
+        @JavascriptInterface public void up(String json) { Yukla.set(getApplicationContext(), json); }
+
+        @JavascriptInterface public void lock(boolean on) { locked = on; guard(); }
+
+        @JavascriptInterface public void secure(boolean on) { secret = on; guard(); }
+
+        @JavascriptInterface
+        public void from(boolean in, boolean dark, String who, String say, String icon) { inside = in; darkNow = dark; fromWho = who; fromSay = say; fromIcon = icon; }
+
+        @JavascriptInterface
+        public void pip(boolean on, boolean muted, int w, int h) {
+            runOnUiThread(() -> {
+                pip = on && canPip();
+                if (!canPip()) return;
+                try { box = pipBox(muted, w, h); setPictureInPictureParams(box); } catch (RuntimeException e) { pip = false; }
+            });
+        }
+
+        @JavascriptInterface
+        public void ekGo() {
+            runOnUiThread(() -> {
+                android.media.projection.MediaProjectionManager m = getSystemService(android.media.projection.MediaProjectionManager.class);
+                try { startActivityForResult(Build.VERSION.SDK_INT >= 34 ? m.createScreenCaptureIntent(android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay()) : m.createScreenCaptureIntent(), EKR); }
+                catch (RuntimeException e) { js("window.ekSt&&ekSt(0)"); }
+            });
+        }
+
+        @JavascriptInterface public void ekStop() { Ekran.stop(getApplicationContext()); }
+
+        @JavascriptInterface public void ekOk(int n) { Ekran.done(n); }
+
+        @JavascriptInterface public void ekDraw(String json) { Ekran.draw(json); }
+
+        @JavascriptInterface public int ekOver() { return android.provider.Settings.canDrawOverlays(MainActivity.this) ? 1 : 0; }
+
+        @JavascriptInterface
+        public void ekAsk() {
+            runOnUiThread(() -> { try { startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))); } catch (RuntimeException e) { /* sozlama yo‘q */ } });
+        }
+
+        @JavascriptInterface public int code() { return Yangila.code(MainActivity.this); }
+
+        @JavascriptInterface public void yaLoad(String url, String sha) { Yangila.load(getApplicationContext(), url, sha); }
+
+        @JavascriptInterface public void yaStop() { Yangila.cancel(); }
+
+        @JavascriptInterface public void yaPut() { runOnUiThread(() -> Yangila.install(MainActivity.this)); }
 
         @JavascriptInterface
         public void sharedDone() { synchronized (given) { given.clear(); givenText = ""; } }
