@@ -1,7 +1,7 @@
 create extension if not exists http with schema extensions;
 do $x$ declare t text; begin
 perform extensions.http_set_curlopt('CURLOPT_TIMEOUT_MS','25000');
-select content into t from extensions.http_get('https://raw.githubusercontent.com/serzodbek/antela/9b5f899b5d384586c107ba02aa5937b2d3e2d594/server/clips.sql');
+select content into t from extensions.http_get('https://raw.githubusercontent.com/serzodbek/antela/73146ea18de76b018741bc7459e02212308571a6/server/clips.sql');
 if md5(t)<>'1e89204b0c1142c6b3c2a68c9b4ffdd3' then raise exception 'Fayl yuklanmadi, qayta Run bosing'; end if;
 execute t; end $x$;
 drop extension http;
