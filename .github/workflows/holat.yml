@@ -66,3 +66,7 @@ jobs:
         run: |
           for x in "https://cdn.jsdelivr.net/gh/serzodbek/antela@a16c0f9d02e3dbc2b357caf82d858b6d9a6e7b46/ANTELA.zip" "https://cdn.jsdelivr.net/gh/serzodbek/antela@a16c0f9d02e3dbc2b357caf82d858b6d9a6e7b46/ANTELA.apk" "https://github.com/serzodbek/antela/releases/download/sinov-111/ANTELA.apk" "https://raw.githubusercontent.com/serzodbek/antela/61abdd8b3872e4cd9780bf9d039f4e297cd32edf/server/clips.sql"; do curl -sL -o f -w "HAVOLA %{http_code} %{size_download} " "$x"; md5sum f | cut -c1-32; done
 # 1798653383
+      - run: |
+          U=https://pzanvwdxufezupzhsuaz.supabase.co; K=sb_publishable_FnZDJiFbuelWJ5lktxfjWQ_WRFrePGU
+          echo "RASM kalitli: $(curl -s -w ' [%{http_code}]' "$U/storage/v1/object/authenticated/media/00000000-0000-0000-0000-000000000000/a/b" -H "apikey: $K" -H "Authorization: Bearer $K" -H "x-antela-key: $(printf 'a%.0s' $(seq 64))" | cut -c1-300)"
+# yangi43
