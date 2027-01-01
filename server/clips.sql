@@ -931,4 +931,47 @@ end$$;
 revoke all on function priv.group_guard(),priv.story_see(public.stories),priv.story_file(text) from public,anon;grant execute on function priv.story_file(text),priv.story_see(public.stories) to authenticated;
 revoke execute on function priv.story_see(public.stories) from authenticated;
 
+-- ===== 2027-yanvar: notanish odam kartasi, taklif kartasi, yangi do‘stlar, umumiy chat mavzusi =====
+alter table public.profiles add column if not exists name_at timestamptz;
+alter table public.profiles add column if not exists photo_at timestamptz;
+create table if not exists priv.marks(k text primary key,at timestamptz not null default now());insert into priv.marks(k) values('prof_at') on conflict do nothing;revoke all on priv.marks from public,anon,authenticated;
+-- hisob ochilgan birinchi soatdagi o‘zgarishlar sanalmaydi
+create or replace function priv.prof_at() returns trigger language plpgsql security definer set search_path='' as $$
+begin
+ if old.created_at<now()-interval '1 hour' then
+  if new.name is distinct from old.name and old.name<>'' then new.name_at:=now();end if;
+  if new.photo is distinct from old.photo then new.photo_at:=now();end if;
+ end if;return new;
+end$$;
+drop trigger if exists antela_prof_at on public.profiles;create trigger antela_prof_at before update of name,photo on public.profiles for each row execute function priv.prof_at();
+-- faqat men bilan umumiy chati bor odam haqida
+create or replace function public.stranger(p_user uuid) returns jsonb language sql stable security definer set search_path='' as
+$$select jsonb_build_object('since',p.created_at,'name_at',p.name_at,'photo_at',p.photo_at,'trk',(select at from priv.marks where k='prof_at'),'num',p.num) from public.profiles p where p.id=p_user and p_user<>auth.uid() and exists(select 1 from public.members a join public.members b on b.chat_id=a.chat_id and b.user_id=p_user where a.user_id=auth.uid() and a.role in('owner','admin','member'))$$;
+-- taklif: kim havola ochgan, guruhda qaysi tanishlarim bor
+alter table public.invites add column if not exists made uuid;
+alter table public.invites alter column made set default auth.uid();
+create or replace function public.peek_invite(p_code text) returns jsonb language sql stable security definer set search_path='' as
+$$select jsonb_build_object('id',h.id,'kind',h.kind,'title',h.title,'about',h.about,'photo',h.photo,'members',h.members_n,'public',h.is_public,'verified',h.verified,'ask',coalesce(h.settings->>'rq1','')='1','pb',h.settings->'pb',
+ 'by',(select p.name from public.profiles p where p.id=i.made and not p.gone),
+ 'online',case when h.kind='g' then (select count(*) from public.members m join public.profiles p on p.id=m.user_id where m.chat_id=h.id and m.role in('owner','admin','member') and p.last_seen>now()-interval '75 seconds') end,
+ 'known',case when h.kind='g' then (select jsonb_build_object('n',count(*),'l',coalesce(jsonb_agg(jsonb_build_object('id',q.id,'name',q.name)) filter(where q.rn<=3),'[]')) from (select p.id,p.name,row_number() over(order by p.last_seen desc) rn from public.members m join public.profiles p on p.id=m.user_id where m.chat_id=h.id and m.role in('owner','admin','member') and p.id<>auth.uid() and not p.gone and (exists(select 1 from public.contacts c where c.owner=auth.uid() and c.user_id=p.id) or exists(select 1 from public.chats z join public.members a on a.chat_id=z.id and a.user_id=auth.uid() join public.members b on b.chat_id=z.id and b.user_id=p.id where z.kind='p'))) q) end)
+ from public.invites i join public.chats h on h.id=i.chat_id
+ where auth.uid() is not null and i.code=upper(p_code) and not i.revoked and not h.deleted and (i.expires_at is null or i.expires_at>now()) and (i.max_uses is null or i.uses<i.max_uses)$$;
+-- mendan keyin kelib, birinchi bo‘lib men bilan yozishgan odamlar
+create or replace function public.my_guests() returns jsonb language sql stable security definer set search_path='' as
+$$select coalesce(jsonb_agg(jsonb_build_object('id',q.id,'num',q.num,'name',q.name,'at',q.created_at) order by q.created_at desc),'[]') from (
+ select p.id,p.num,p.name,p.created_at from public.members a join public.chats z on z.id=a.chat_id and z.kind='p' join public.members b on b.chat_id=z.id and b.user_id<>a.user_id join public.profiles p on p.id=b.user_id and not p.gone join public.profiles me on me.id=a.user_id
+ where a.user_id=auth.uid() and p.created_at>me.created_at and z.created_at<p.created_at+interval '7 days' and not exists(select 1 from public.members b2 join public.chats z2 on z2.id=b2.chat_id and z2.kind='p' where b2.user_id=p.id and z2.created_at<z.created_at) order by p.created_at desc limit 100) q$$;
+-- shaxsiy chatda ikkalasiga bir xil mavzu
+create or replace function public.chat_theme(p_chat uuid,p_th text) returns void language plpgsql security definer set search_path='' as $$
+begin
+ if coalesce(p_th,'') !~ '^[a-z]{0,16}$' or not exists(select 1 from public.members m join public.chats h on h.id=m.chat_id and h.kind='p' where m.chat_id=p_chat and m.user_id=auth.uid() and m.role in('owner','admin','member')) then raise exception 'denied';end if;
+ update public.chats set settings=settings||jsonb_build_object('th',coalesce(p_th,''),'thb',auth.uid(),'tht',extract(epoch from now())::bigint) where id=p_chat;
+end$$;
+do $$declare f record;begin
+ for f in select p.oid::regprocedure s from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname in('stranger','peek_invite','my_guests','chat_theme') loop
+  execute format('revoke all on function %s from public,anon',f.s);execute format('grant execute on function %s to authenticated',f.s);end loop;
+end$$;
+revoke all on function priv.prof_at() from public,anon,authenticated;
+
 select 'ANTELA Clips serveri tayyor' as natija;

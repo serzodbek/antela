@@ -27,8 +27,15 @@ def kod(e):
 class A:
     n=0
     def __init__(s,b,nm):
-        s.nm=nm;s.cx=b.new_context(viewport={'width':390,'height':800},locale='uz-UZ',color_scheme='dark',has_touch=True);s.cx.add_init_script(INIT);s.g=s.cx.new_page();s.g.set_default_timeout(6000)
+        s.nm=nm;s.cx=b.new_context(viewport={'width':390,'height':800},locale='uz-UZ',color_scheme='dark',has_touch=True);s.cx.add_init_script(INIT);s.g=s.cx.new_page();s.g.set_default_timeout(6000);s.qad()
         s.g.on('pageerror',lambda e:T(nm+' js',0,str(e)+(e.stack or '')[:400]));s.g.on('console',lambda m:m.type=='error' and print('  ',nm,m.text[:200]));s.g.goto('http://127.0.0.1:8099/');s.W(2500)
+    def qad(s):
+        # kirish sahifasi bittalab so‘raydi: keyingi maydon ko‘rinmasa, “Davom etish” bosiladi
+        g=s.g;f0=g.fill
+        def f(q,v,**k):
+            if q in('#re8','#rp8') and not g.locator(q).count() and g.locator('#lock .krp').count():g.click('#lock .ok');g.wait_for_timeout(200)
+            return f0(q,v,**k)
+        g.fill=f
     def W(s,t):s.g.wait_for_timeout(t)
     def ev(s,x):return s.g.evaluate('x=>X(x)',x)
     def sh(s,t):A.n+=1;s.g.screenshot(path=f'{A.n+100:03d}-{s.nm}-{t}.png')
@@ -96,6 +103,6 @@ with P() as p:
     a.cl();a.ev("(S.page='clips',S.ctb='v',list(),uoE(CL.find(c=>c.lv&&c.sid)),1)");a.W(300);a.g.click('[data-t=com]');a.g.click('.uo9 [data-k=ok]');a.W(1500);B.ev("(RCL.filter(c=>c.lv).length&&(CFS.v&&(CFS.v.at=0),S.page='clips',S.ctb='v',LVq=null,location.hash='chatlar',list()),1)");T('izoh yopilgani keldi',B.till("(CFS.v&&(CFS.v.at=0),RCL.some(c=>c.lv&&c.cf))",15000),B.ev("JSON.stringify(RCL.map(c=>[c.tt,c.cf,c.vs]))"));B.ev("(lvO9z(RCL.find(c=>c.lv).id),clC(clg(LV.id)),1)");B.W(900);T('izoh maydoni yo‘q',B.g.locator('.noc9').count()==1);B.sh('izoh yopiq');B.cl();B.ev("(lvX(),1)")
     a.ev("(uoE(CL.find(c=>c.lv&&c.sid)),1)");a.W(300);a.g.click('[data-vs=me]');a.g.click('.uo9 [data-k=ok]');a.W(1500);a.sh('faqat men');T('Validan yo‘qoldi',B.till("(CFS.v&&(CFS.v.at=0),!RCL.some(c=>c.lv))",15000),B.ev("JSON.stringify(RCL.map(c=>[c.tt,c.vs]))"))
     # chiqqanda telefonda qolmaydi, qayta kirsa serverdan keladi
-    a.cl();a.ev("(svXt(),1)");a.W(1200);T('telefonda qolmadi',a.ev("CL.filter(c=>c.sid).length")==0);a.g.fill('#re8','ali@test.uz');a.g.fill('#rp8','parol-12345') if a.g.locator('[data-md="1"][aria-pressed=true]').count() else (a.g.click('[data-md="1"]'),a.g.fill('#re8','ali@test.uz'),a.g.fill('#rp8','parol-12345'));a.g.click('#lock .ok');a.till("S.reg&&!!S.sv&&$('lock').hidden",12000);a.W(2500);a.cl();a.ev("(S.page='clips',S.ctb='v',clr=1,list(),1)");T('qayta kirganda o‘z videosi keldi',a.till("RCL.some(c=>c.lv&&c.u===AC)",12000));a.sh('qayta');a.ev("(S.page='profil',pfK='v',list(),1)");a.W(600);T('profilida ham',a.till("document.querySelectorAll('.cg [data-co]').length>=2"),a.g.locator('.cg [data-co]').count());a.sh('profil')
+    a.cl();a.ev("(svXt(),1)");a.W(1200);T('telefonda qolmadi',a.ev("CL.filter(c=>c.sid).length")==0);a.g.fill('#re8','ali@test.uz');a.g.fill('#rp8','parol-12345') if a.g.locator('[data-md="0"]').count() else (a.g.click('[data-md="1"]'),a.g.fill('#re8','ali@test.uz'),a.g.fill('#rp8','parol-12345'));a.g.click('#lock .ok');a.till("S.reg&&!!S.sv&&$('lock').hidden",12000);a.W(2500);a.cl();a.ev("(S.page='clips',S.ctb='v',clr=1,list(),1)");T('qayta kirganda o‘z videosi keldi',a.till("RCL.some(c=>c.lv&&c.u===AC)",12000));a.sh('qayta');a.ev("(S.page='profil',pfK='v',list(),1)");a.W(600);T('profilida ham',a.till("document.querySelectorAll('.cg [data-co]').length>=2"),a.g.locator('.cg [data-co]').count());a.sh('profil')
     b.close()
 print('JAMI XATO' if bad else 'LENTA TOZA',bad);sys.exit(1 if bad else 0)

@@ -27,8 +27,15 @@ def kod(e):
 class A:
     n=0
     def __init__(s,b,nm):
-        s.nm=nm;s.cx=b.new_context(viewport={'width':390,'height':800},locale='uz-UZ',color_scheme='dark',has_touch=True);s.cx.add_init_script(INIT);s.g=s.cx.new_page();s.g.set_default_timeout(6000)
+        s.nm=nm;s.cx=b.new_context(viewport={'width':390,'height':800},locale='uz-UZ',color_scheme='dark',has_touch=True);s.cx.add_init_script(INIT);s.g=s.cx.new_page();s.g.set_default_timeout(6000);s.qad()
         s.g.on('pageerror',lambda e:T(nm+' js',0,str(e)+(e.stack or '')[:400]));s.g.on('console',lambda m:m.type=='error' and print('  ',nm,m.text[:200]));s.g.goto('http://127.0.0.1:8099/');s.W(2500)
+    def qad(s):
+        # kirish sahifasi bittalab so‘raydi: keyingi maydon ko‘rinmasa, “Davom etish” bosiladi
+        g=s.g;f0=g.fill
+        def f(q,v,**k):
+            if q in('#re8','#rp8') and not g.locator(q).count() and g.locator('#lock .krp').count():g.click('#lock .ok');g.wait_for_timeout(200)
+            return f0(q,v,**k)
+        g.fill=f
     def W(s,t):s.g.wait_for_timeout(t)
     def ev(s,x):return s.g.evaluate('x=>X(x)',x)
     def sh(s,t):A.n+=1;s.g.screenshot(path=f'{A.n:02d}-{s.nm}-{t}.png')
