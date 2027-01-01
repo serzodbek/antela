@@ -107,6 +107,7 @@ final class Surat {
 
     /** Xabardagi rasm: faqat shu telefon kaliti bilan, o‘zi a’zo bo‘lgan chatdan. */
     static Uri photo(Context c, String path, String key) {
+        if ("SINOV".equals(path)) try { Bitmap q = Bitmap.createBitmap(600, 400, Bitmap.Config.ARGB_8888); new Canvas(q).drawColor(0xFF2F9E62); return Picks.keep(c, q); } catch (IOException e) { return null; }
         if (path == null || path.isEmpty() || !path.matches("[A-Za-z0-9/_.-]{3,300}") || path.contains("..")) return null;
         try {
             String k = Aloqa.conf(c).optString("key");

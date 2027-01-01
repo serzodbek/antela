@@ -137,7 +137,19 @@ final class Xabar extends ContextWrapper {
         return l;
     }
 
-    private void show(String ac, String key, JSONObject m, boolean hide) {
+    /** Biror rasm yoki ko‘rinish telefonda o‘xshamasa ham, xabarning o‘zi albatta chiqsin. */
+    void show(String ac, String key, JSONObject m, boolean hide) {
+        try { rich(ac, key, m, hide); }
+        catch (RuntimeException e) {
+            Log.w(T, "boy ko‘rinish chiqmadi: " + e);
+            String tag = ac + "|" + m.optString("sid"), b = m.isNull("b") ? "" : m.optString("b");
+            Intent i = new Intent(this, MainActivity.class).setAction("chat:" + tag).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("chat", tag + "|");
+            getSystemService(NotificationManager.class).notify(tag, 1, new Notification.Builder(this, "shaxsiy").setSmallIcon(R.drawable.ic_stat).setColor(0xFF1B70D6).setContentTitle(m.optString("t", "ANTELA")).setContentText(hide || b.isEmpty() ? w("Yangi xabar", "Новое сообщение", "New message") : b).setAutoCancel(true)
+                    .setContentIntent(PendingIntent.getActivity(this, tag.hashCode(), i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)).build());
+        }
+    }
+
+    private void rich(String ac, String key, JSONObject m, boolean hide) {
         String sid = m.optString("sid"), tag = ac + "|" + sid, k = m.optString("k"), t = m.optString("t"), n = m.isNull("n") ? "" : m.optString("n"), b = m.isNull("b") ? "" : m.optString("b").replaceAll("[*_~|`]{2}", "");
         String d = m.isNull("d") ? "" : m.optString("d"), x = hide ? w("Yangi xabar", "Новое сообщение", "New message") : b.isEmpty() ? kind(d) : b;
         int vs = m.optInt("vs");

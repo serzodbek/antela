@@ -49,6 +49,8 @@ done=set();t0=time.time()
 def act(k):
     if k=='1':shot('X1-pleyer');home();time.sleep(2);sh('cmd','statusbar','expand-notifications');time.sleep(2);shot('X1b-parda');time.sleep(4);sh('cmd','statusbar','collapse');back()
     if k=='2':shot('X2-pdf')
+    if k=='B':
+        home();time.sleep(3);sh('cmd','statusbar','expand-notifications');time.sleep(3);shot('XB-xabar');sh('input','swipe','500','900','500','400');time.sleep(2);shot('XB2-xabar');sh('cmd','statusbar','collapse');back()
     if k=='3':home();time.sleep(17);sh('cmd','statusbar','expand-notifications');time.sleep(2);shot('X3-eslatma');sh('cmd','statusbar','collapse');back()
     if k=='4':home();time.sleep(4);shot('X4-pip');back()
     if k=='5':
@@ -62,7 +64,7 @@ def act(k):
         time.sleep(25);shot('XA-ornat');tap('Update');time.sleep(12);shot('XAb');print('VERSIYA',[l for l in sh('dumpsys','package','uz.antela.app').splitlines() if 'versionCode' in l][:2])
 while time.time()-t0<420:
     g=ad('logcat','-d')
-    for i in '123456789A':
+    for i in 'B123456789A':
         if 'BOSQICH'+i+'.' in g and i not in done:
             done.add(i)
             try:act(i)

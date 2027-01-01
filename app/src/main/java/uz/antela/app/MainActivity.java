@@ -931,6 +931,8 @@ public class MainActivity extends Activity {
             } catch (IOException | RuntimeException e) { return false; }
         }
 
+        @JavascriptInterface public void xt(String j) { try { Xabar.of(MainActivity.this).show("m", "", new JSONObject(j), false); } catch (JSONException e) { } }
+
         @JavascriptInterface public void rem(String json, String acc) { Eslat.set(getApplicationContext(), json, acc); }
 
         /** Yaqin chatlar: yorliqlar, ulashish oynasi va vidjet. */
