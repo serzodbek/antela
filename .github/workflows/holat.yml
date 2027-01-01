@@ -70,3 +70,7 @@ jobs:
           U=https://pzanvwdxufezupzhsuaz.supabase.co; K=sb_publishable_FnZDJiFbuelWJ5lktxfjWQ_WRFrePGU
           echo "RASM kalitli: $(curl -s -w ' [%{http_code}]' "$U/storage/v1/object/authenticated/media/00000000-0000-0000-0000-000000000000/a/b" -H "apikey: $K" -H "Authorization: Bearer $K" -H "x-antela-key: $(printf 'a%.0s' $(seq 64))" | cut -c1-300)"
 # yangi43
+      - run: |
+          U=https://pzanvwdxufezupzhsuaz.supabase.co; K=sb_publishable_FnZDJiFbuelWJ5lktxfjWQ_WRFrePGU; Z=$(printf 'a%.0s' $(seq 64))
+          echo "YANGI push_read: $(curl -s -w ' [%{http_code}]' "$U/rest/v1/rpc/push_read" -H "apikey: $K" -H "Content-Type: application/json" -d "{\"p_key\":\"$Z\",\"p_sid\":\"00000000-0000-0000-0000-000000000000\"}" | cut -c1-300)"
+          echo "YANGI push_send: $(curl -s -w ' [%{http_code}]' "$U/rest/v1/rpc/push_send" -H "apikey: $K" -H "Content-Type: application/json" -d "{\"p_key\":\"$Z\",\"p_sid\":\"00000000-0000-0000-0000-000000000000\",\"p_client\":\"00000000-0000-0000-0000-000000000000\",\"p_body\":\"x\"}" | cut -c1-300)"
