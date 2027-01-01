@@ -36,6 +36,11 @@ class A:
             if q in('#re8','#rp8') and not g.locator(q).count() and g.locator('#lock .krp').count():g.click('#lock .ok');g.wait_for_timeout(200)
             return f0(q,v,**k)
         g.fill=f
+        c0=g.click
+        def c(q,**k):
+            if q=='[data-md="1"]' and not g.locator(q).count() and g.locator('[data-md="0"]').count():return
+            return c0(q,**k)
+        g.click=c
     def W(s,t):s.g.wait_for_timeout(t)
     def ev(s,x):return s.g.evaluate('x=>X(x)',x)
     def sh(s,t):A.n+=1;s.g.screenshot(path=f'{A.n:02d}-{s.nm}-{t}.png')
