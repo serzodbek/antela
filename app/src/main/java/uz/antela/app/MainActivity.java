@@ -490,6 +490,14 @@ public class MainActivity extends Activity {
             Shakl.run(jpg, (w, h, m) -> runOnUiThread(() -> js("window.seg5&&seg5(" + id + "," + w + "," + h + ",'" + m + "')")));
         }
 
+        /** Havola kartasi: sahifaning nomi, izohi va rasmi telefonda o‘qiladi. */
+        @JavascriptInterface
+        public void link(int id, String url) { Havola.look(url, r -> runOnUiThread(() -> js("window.lk9&&lk9(" + id + "," + JSONObject.quote(r) + ")"))); }
+
+        /** Joy nomi yoki ko‘cha: Androidning o‘z xizmati. */
+        @JavascriptInterface
+        public void place(int id, String q, double la, double lo) { Havola.place(MainActivity.this, q, la, lo, lang, r -> runOnUiThread(() -> js("window.pl9&&pl9(" + id + "," + JSONObject.quote(r) + ")"))); }
+
         @JavascriptInterface
         public void askNotify() {
             runOnUiThread(() -> {
@@ -757,6 +765,26 @@ public class MainActivity extends Activity {
                 try { startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null))); }
                 catch (ActivityNotFoundException e) { /* sozlama oynasi yo‘q telefon */ }
             });
+        }
+
+        /** Turning hozirgi ohangi: nomi, bo‘sh bo‘lsa ovozsiz. */
+        @JavascriptInterface
+        public String tone(String kind) {
+            try {
+                if (!kind.matches("shaxsiy|guruh|kanal")) return "?";
+                android.app.NotificationChannel c = getSystemService(NotificationManager.class).getNotificationChannel(kind);
+                if (c == null) return "?";
+                if (c.getImportance() < NotificationManager.IMPORTANCE_DEFAULT || c.getSound() == null) return "";
+                android.media.Ringtone r = android.media.RingtoneManager.getRingtone(MainActivity.this, c.getSound());
+                String n = r == null ? null : r.getTitle(MainActivity.this);
+                return n == null || n.isEmpty() ? "?" : n;
+            } catch (RuntimeException e) { return "?"; }
+        }
+
+        /** Telefondagi bo‘sh joy, bayt. */
+        @JavascriptInterface
+        public double free() {
+            try { return new android.os.StatFs(getFilesDir().getPath()).getAvailableBytes(); } catch (RuntimeException e) { return -1; }
         }
 
         @JavascriptInterface
