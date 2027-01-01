@@ -706,11 +706,46 @@ declare u uuid;r jsonb;m bigint;
 begin
  update priv.devices set at=now() where key=p_key returning user_id into u;if u is null then return null;end if;
  select coalesce(max(id),0) into m from public.messages;
- if p_after>=0 then select jsonb_agg(x order by i) into r from (select g.id i,jsonb_build_object('id',g.id,'sid',h.id,'k',h.kind,'t',case when h.kind='p' then coalesce(nullif(p.name,''),'ID '||p.num) else h.title end,'n',case when h.kind='g' then p.name end,'b',left(g.body,240),'d',(select key from jsonb_object_keys(g.data) key where key in('img','al','fl','rv','vo','st','si','as','poll','geo','ct','cl','v1','pk','ca') limit 1),'at',(extract(epoch from g.created_at)*1000)::bigint) x
+ if p_after>=0 then select jsonb_agg(x order by i) into r from (select g.id i,jsonb_build_object('id',g.id,'sid',h.id,'k',h.kind,'t',case when h.kind='p' then coalesce(nullif(p.name,''),'ID '||p.num) else h.title end,'n',case when h.kind='g' then p.name end,'b',left(g.body,240),'d',(select key from jsonb_object_keys(g.data) key where key in('img','al','fl','rv','vo','st','si','as','poll','geo','ct','cl','v1','pk','ca') limit 1),'av',case when h.kind in('p','g') then p.photo end,'hv',case when h.kind<>'p' then h.photo end,'im',case when g.data?'v1' or coalesce(g.data->>'sp','')='1' then null when left(g.data->>'img',3)='~s:' then substr(g.data->>'img',4) when jsonb_typeof(g.data->'al')='array' and left(g.data->'al'->>0,3)='~s:' then substr(g.data->'al'->>0,4) end,'vs',case when jsonb_typeof(g.data->'vo'->'s')='number' then (g.data->'vo'->>'s')::numeric::int end,'at',(extract(epoch from g.created_at)*1000)::bigint) x
   from public.members mb join public.chats h on h.id=mb.chat_id and not h.deleted join public.messages g on g.chat_id=h.id left join public.profiles p on p.id=g.sender
   where mb.user_id=u and mb.role in('owner','admin','member') and g.id>greatest(p_after,mb.last_read) and g.created_at>greatest(now()-interval '2 days',mb.joined_at-interval '1 minute') and not g.deleted and not g.data?'sv' and not exists(select 1 from priv.authors a where a.msg_id=g.id and a.user_id=u) and not exists(select 1 from public.blocks b where b.owner=u and b.user_id=g.sender) order by g.id desc limit 15) q;end if;
  return jsonb_build_object('last',m,'items',coalesce(r,'[]'),'ring',priv.ring_of(u),'note',(select coalesce(max(n.id),0) from public.notices n join public.profiles p on p.id=u where (n.user_id is null or n.user_id=u) and n.created_at>=p.created_at));
 end$$;
+-- bildirishnomadan, ilova ochilmasdan: javob yozish va “O‘qildi”. Hamma tekshiruv odatdagi yuborishning o‘zi
+create or replace function priv.as_key(p_key text) returns uuid language plpgsql security definer set search_path='' as $$
+declare u uuid;
+begin
+ if length(coalesce(p_key,''))<>64 then return null;end if;
+ update priv.devices set at=now() where key=p_key returning user_id into u;
+ if u is not null then perform set_config('request.jwt.claim.sub',u::text,true);perform set_config('request.jwt.claims',jsonb_build_object('sub',u,'role','authenticated')::text,true);end if;
+ return u;
+end$$;
+create or replace function public.push_send(p_key text,p_sid uuid,p_client uuid,p_body text) returns jsonb language plpgsql security definer set search_path='' as $$
+declare u uuid;r public.messages;
+begin
+ u:=priv.as_key(p_key);if u is null then return null;end if;
+ r:=public.send_message(p_sid,p_client,left(p_body,4000),'{}'::jsonb,null);
+ return jsonb_build_object('id',r.id);
+end$$;
+create or replace function public.push_read(p_key text,p_sid uuid) returns jsonb language plpgsql security definer set search_path='' as $$
+declare u uuid;m bigint;
+begin
+ u:=priv.as_key(p_key);if u is null then return null;end if;
+ select max(id) into m from public.messages where chat_id=p_sid;
+ if m is not null then perform public.mark_read(p_sid,m);end if;
+ return jsonb_build_object('ok',true);
+end$$;
+-- bildirishnomadagi rasm: telefon kaliti bilan faqat o‘z chatidagi faylni o‘qiydi
+create or replace function priv.key_sees(p_chat uuid) returns boolean language plpgsql stable security definer set search_path='' as $$
+declare k text;
+begin
+ begin k:=current_setting('request.headers',true)::json->>'x-antela-key';exception when others then return false;end;
+ if length(coalesce(k,''))<>64 or p_chat is null then return false;end if;
+ return exists(select 1 from priv.devices d join public.members m on m.user_id=d.user_id and m.chat_id=p_chat and m.role in('owner','admin','member') where d.key=k);
+end$$;
+revoke all on function priv.as_key(text),priv.key_sees(uuid) from public,anon,authenticated;grant execute on function priv.key_sees(uuid) to anon;grant usage on schema priv to anon;grant execute on function priv.uid_of(text) to anon;
+revoke all on function public.push_send(text,uuid,uuid,text),public.push_read(text,uuid) from public;grant execute on function public.push_send(text,uuid,uuid,text),public.push_read(text,uuid) to anon,authenticated;
+drop policy if exists antela_media_k on storage.objects;create policy antela_media_k on storage.objects for select to anon using(bucket_id='media' and priv.key_sees(priv.uid_of((storage.foldername(name))[1])));
 -- shu telefondagi ochiq turmagan akkaunt va yopiq ilova uchun: ANTELA’dan kelgan xabarlar (faqat akkaunt ochilgandan keyin yuborilganlari)
 create or replace function public.push_notes(p_key text,p_after bigint default -1) returns jsonb language plpgsql stable security definer set search_path='' as $$
 declare u uuid;
