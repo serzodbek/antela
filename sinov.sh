@@ -54,9 +54,9 @@ def act(k):
     if k=='5':
         time.sleep(2);shot('X5-sorov');tap('Start') or tap('Start now') or tap('Share screen') or tap('Next');time.sleep(1);home();time.sleep(2);sh('input','swipe','500','1500','500','600');time.sleep(2);shot('X5b-ekran')
     if k=='6':time.sleep(1);shot('X6-chizma');back()
-    if k=='7':time.sleep(5);shot('X7-sayt');sh('input','keyevent','BACK')
+    if k=='7':tap('https://example.com/',exact=False,wait=6);shot('X7-sayt');tap('More',wait=2);shot('X7b-menyu');sh('input','keyevent','BACK');sh('input','keyevent','BACK')
     if k=='8':
-        time.sleep(2);shot('X8-vidjet');tap('Add to home screen') or tap('Add automatically') or tap('ADD AUTOMATICALLY');home();time.sleep(2);shot('X8b-bosh');print('YORLIQ',[l.strip()[:200] for l in sh('dumpsys','shortcut').splitlines() if 'shortLabel' in l and 'uz.antela' in l or 'longLived' in l][:8]);back()
+        time.sleep(2);shot('X8-vidjet');tap('Add to home screen') or tap('Add automatically') or tap('ADD AUTOMATICALLY');home();time.sleep(2);L8=[n for n in nodes() if n.getAttribute('content-desc')=='ANTELA' or n.getAttribute('text')=='ANTELA'];print('BELGI',len(L8));b8=list(map(int,re.findall(r'\d+',L8[-1].getAttribute('bounds')))) if L8 else [0,0,1,1];x8,y8=str((b8[0]+b8[2])//2),str((b8[1]+b8[3])//2);sh('input','swipe',x8,y8,x8,y8,'1500');time.sleep(2);shot('X8b-bosh');print('YORLIQ',re.findall('shortLabel=[^,]*',sh('dumpsys','shortcut'))[:12]);back()
     if k=='9':shot('X9-qora');sh('input','keyevent','APP_SWITCH');time.sleep(2);shot('X9b-oxirgi');back()
     if k=='A':
         time.sleep(25);shot('XA-ornat');tap('Update');time.sleep(12);shot('XAb');print('VERSIYA',[l for l in sh('dumpsys','package','uz.antela.app').splitlines() if 'versionCode' in l][:2])

@@ -663,7 +663,7 @@ public class MainActivity extends Activity {
         private String words(String uz, String ru, String en) { return "ru".equals(lang) ? ru : "en".equals(lang) ? en : uz; }
 
         @JavascriptInterface
-        public void lang(String l) { lang = l; }
+        public void lang(String l) { lang = l; Aloqa.prefs(MainActivity.this).edit().putString("til", l).apply(); }
 
         /** Ilova yopiq turganda xabar kutish: hisoblar va sozlama. Bo‘sh bo‘lsa, to‘xtaydi. */
         @JavascriptInterface
